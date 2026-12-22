@@ -2,7 +2,7 @@ import httpx
 import pytest
 import respx
 
-from scale_sync import health
+from withings_scale_sync import health
 
 URL = "https://hc.example.test/ping/1b2c3d4e-secret-uuid"
 
@@ -21,7 +21,7 @@ def test_failure_posts_the_exit_code_to_the_fail_address(
     route = respx_mock.post(URL + "/fail").respond(200)
 
     assert health.ping(url, 21) is True
-    assert route.calls.last.request.content == b"scale-sync exit code 21"
+    assert route.calls.last.request.content == b"withings-scale-sync exit code 21"
 
 
 def test_network_error_is_retried_once(respx_mock: respx.MockRouter) -> None:

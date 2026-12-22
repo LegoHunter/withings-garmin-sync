@@ -5,14 +5,14 @@ import httpx
 import pytest
 import respx
 
-from scale_sync.withings.client import MEASURE_URL, WithingsClient, new_http_client
-from scale_sync.withings.errors import (
+from withings_scale_sync.withings.client import MEASURE_URL, WithingsClient, new_http_client
+from withings_scale_sync.withings.errors import (
     WithingsApiError,
     WithingsAuthError,
     WithingsDataError,
     WithingsUnavailableError,
 )
-from scale_sync.withings.mapping import map_groups
+from withings_scale_sync.withings.mapping import map_groups
 
 from .helpers import fixture, form
 

@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from scale_sync.models import SkipReason, SyncStatus, WeighIn
+from withings_scale_sync.models import SkipReason, SyncStatus, WeighIn
 
 NEW_YORK = ZoneInfo("America/New_York")
 AT = datetime(2026, 7, 1, 11, 30, tzinfo=UTC)

@@ -1,4 +1,4 @@
-# scale-sync
+# withings-scale-sync
 
 Copies weigh-ins from a Withings scale to Garmin Connect. It is designed to run as a
 Kubernetes CronJob. The full design is in [docs/DESIGN.md](docs/DESIGN.md).
@@ -12,7 +12,7 @@ Requires [uv](https://docs.astral.sh/uv/). uv installs Python 3.12 if it is miss
 
 ```sh
 uv sync                      # create .venv from uv.lock
-uv run scale-sync --version
+uv run withings-scale-sync --version
 uv run ruff check
 uv run ruff format --check
 uv run mypy
@@ -33,7 +33,7 @@ The smoke test runs the image the way the cluster will: as user `10001:10001`, w
 read-only root filesystem and only `/tmp` and `/data` writable.
 
 The image's labels record the commit (`org.opencontainers.image.revision`) and the
-`garminconnect` version (`io.legohunter.scale-sync.garminconnect-version`), the dependency
+`garminconnect` version (`io.legohunter.withings-scale-sync.garminconnect-version`), the dependency
 most likely to need a bump after a change on Garmin's side.
 
 ## Build and release pipeline
@@ -55,14 +55,14 @@ GitHub Release names the image digest to deploy. Nothing is deployed by the pipe
 ## Kubernetes
 
 The manifests are in `kubernetes/`, assembled with Kustomize. Everything runs in the
-namespace `scale-sync`.
+namespace `withings-scale-sync`.
 
 | File | What it creates |
 | --- | --- |
 | `base/namespace.yaml` | The namespace, with Pod Security "restricted" enforced |
-| `base/external-secret.yaml` | `ExternalSecret` that produces the Secret `scale-sync-secrets` from Infisical |
+| `base/external-secret.yaml` | `ExternalSecret` that produces the Secret `withings-scale-sync-secrets` from Infisical |
 | `base/configmap.yaml` | The non-secret settings |
-| `base/pvc.yaml` | The 256Mi data volume `scale-sync-data` (storage class `local-path`) |
+| `base/pvc.yaml` | The 256Mi data volume `withings-scale-sync-data` (storage class `local-path`) |
 | `base/cronjob.yaml` | The hourly sync, at 17 minutes past |
 | `base/toolbox.yaml` | A Deployment with no replicas, started for sign-ins and for looking at the state |
 | `base/networkpolicy.yaml` | Outbound DNS and HTTPS only; nothing inbound |
@@ -72,13 +72,13 @@ namespace `scale-sync`.
 ### The secret in Infisical
 
 Before the first deploy, create one secret in Infisical, project `legohunter.io`,
-environment **Global**, path `/`, named `scale-sync`, with this JSON as its value:
+environment **Global**, path `/`, named `withings-scale-sync`, with this JSON as its value:
 
 ```json
 {"client_id": "<Withings Client ID>", "client_secret": "<Withings Client Secret>"}
 ```
 
-External Secrets Operator copies it into the Secret `scale-sync-secrets`. No Secret manifest
+External Secrets Operator copies it into the Secret `withings-scale-sync-secrets`. No Secret manifest
 exists in this repository. The Withings tokens and the Garmin session are not in Infisical:
 they change as the service runs, so they live on the data volume.
 
@@ -99,13 +99,13 @@ suspended.
 
 On a new data volume the CronJob fails with exit code 20 until the sign-ins are done. The
 sign-in steps come with the operator runbook (milestone 10); in short, suspend the CronJob,
-start the toolbox, run `scale-sync auth withings`, `auth garmin` and `doctor` in it, stop the
+start the toolbox, run `withings-scale-sync auth withings`, `auth garmin` and `doctor` in it, stop the
 toolbox, resume the CronJob.
 
 ```sh
-kubectl -n scale-sync scale deployment scale-sync-toolbox --replicas=1
-kubectl -n scale-sync exec -it deployment/scale-sync-toolbox -- scale-sync status
-kubectl -n scale-sync scale deployment scale-sync-toolbox --replicas=0
+kubectl -n withings-scale-sync scale deployment withings-scale-sync-toolbox --replicas=1
+kubectl -n withings-scale-sync exec -it deployment/withings-scale-sync-toolbox -- withings-scale-sync status
+kubectl -n withings-scale-sync scale deployment withings-scale-sync-toolbox --replicas=0
 ```
 
 ### Alerting
@@ -120,6 +120,14 @@ pings (`optional/healthcheck-external-secret.yaml`) are a second, independent ro
 
 Places where the real Withings or Garmin APIs, or the owner's setup, differ from
 `docs/DESIGN.md`.
+
+### Name
+
+The design calls the service `scale-sync`. It is named **`withings-scale-sync`** everywhere:
+the command, the Python package (`withings_scale_sync`), the ledger file
+(`withings-scale-sync.db`), the Kubernetes namespace and every resource in it, and the
+Infisical secret. Read `scale-sync` in `docs/DESIGN.md` as `withings-scale-sync`. The
+repository and the image keep the name `withings-garmin-sync`.
 
 ### Withings
 
@@ -233,7 +241,7 @@ has been run against a live Garmin account yet.
   lock while it does so; if another process holds the lock it reports that as a failed check.
 - **`doctor` has three checks the design does not list:** Garmin upload consent, reading
   today's weigh-ins from Garmin (the call the duplicate check depends on), and that no other
-  scale-sync process is running.
+  withings-scale-sync process is running.
 - **`doctor` exits 2 for invalid configuration and 1 for any other failed check.** It does not
   use the 20/21/30/31 codes; the failing lines say what to do.
 - **`retry` takes the run lock**, and exits 1 for a weigh-in that is not in the failed state.
@@ -272,7 +280,7 @@ The owner's cluster and CI conventions (the LCMS service standard in
 - **`ExternalSecret`, not `secret.example.yaml`** (DESIGN.md §14.1, §15.1). The Withings
   Client ID and Secret are read from Infisical by External Secrets Operator. There is no
   `deploy/secret.yaml` to fill in.
-- **`HEALTHCHECK_URL` is in a second, optional Secret** (`scale-sync-healthcheck`), because an
+- **`HEALTHCHECK_URL` is in a second, optional Secret** (`withings-scale-sync-healthcheck`), because an
   `ExternalSecret` fails as a whole when one of its values is missing in Infisical.
 - **`kubernetes/` with `base` and `overlays/prod`, not `deploy/`**, as in the LCMS service
   repositories.

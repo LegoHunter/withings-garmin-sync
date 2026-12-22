@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from zoneinfo import ZoneInfo
 
-from scale_sync.garmin.port import BodyComposition, GarminError, body_composition
-from scale_sync.models import ExistingWeighIn, WeighIn
+from withings_scale_sync.garmin.port import BodyComposition, GarminError, body_composition
+from withings_scale_sync.models import ExistingWeighIn, WeighIn
 
 
 @dataclass

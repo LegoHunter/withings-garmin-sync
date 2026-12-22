@@ -10,7 +10,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from scale_sync.models import SkipReason, SyncStatus, WeighIn
+from withings_scale_sync.models import SkipReason, SyncStatus, WeighIn
 
 CURSOR_KEY = "withings_cursor"
 LAST_RUN_KEY = "last_run_at"

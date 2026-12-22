@@ -1,4 +1,4 @@
-# scale-sync runtime image (DESIGN.md §13).
+# withings-scale-sync runtime image (DESIGN.md §13).
 #
 # Build from the repository root:
 #   podman build -f kubernetes/Containerfile -t withings-garmin-sync .
@@ -35,12 +35,12 @@ FROM ${PYTHON_IMAGE}
 ARG VERSION=0.0.0
 ARG REVISION=unknown
 ARG GARMINCONNECT_VERSION=unknown
-LABEL org.opencontainers.image.title="scale-sync" \
+LABEL org.opencontainers.image.title="withings-scale-sync" \
       org.opencontainers.image.description="Syncs Withings scale weigh-ins to Garmin Connect" \
       org.opencontainers.image.source="https://github.com/LegoHunter/withings-garmin-sync" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
-      io.legohunter.scale-sync.garminconnect-version="${GARMINCONNECT_VERSION}"
+      io.legohunter.withings-scale-sync.garminconnect-version="${GARMINCONNECT_VERSION}"
 COPY --from=builder /app/.venv /app/.venv
 # HOME=/tmp: the numeric user has no /etc/passwd entry, and /tmp is the only writable path besides
 # the data volume. DATA_DIR is where the volume is mounted (DESIGN.md §9).
@@ -54,5 +54,5 @@ USER 10001:10001
 WORKDIR /tmp
 # python:3.12-slim, not distroless: `kubectl exec` into the toolbox pod needs a shell for the
 # interactive sign-ins.
-ENTRYPOINT ["scale-sync"]
+ENTRYPOINT ["withings-scale-sync"]
 CMD ["run"]

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from scale_sync.ledger import MIGRATIONS, Ledger, LedgerError
-from scale_sync.models import SkipReason, SyncStatus, WeighIn
+from withings_scale_sync.ledger import MIGRATIONS, Ledger, LedgerError
+from withings_scale_sync.models import SkipReason, SyncStatus, WeighIn
 
 NOW = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
 FULL = WeighIn(
@@ -31,7 +31,7 @@ WEIGHT_ONLY = WeighIn(
 
 @pytest.fixture
 def ledger(tmp_path: Path) -> Iterator[Ledger]:
-    with Ledger(tmp_path / "data" / "scale-sync.db") as opened:
+    with Ledger(tmp_path / "data" / "withings-scale-sync.db") as opened:
         yield opened
 
 
@@ -44,7 +44,7 @@ def test_new_ledger_is_migrated_to_the_latest_version(ledger: Ledger) -> None:
 
 
 def test_ledger_uses_wal_mode(tmp_path: Path) -> None:
-    path = tmp_path / "scale-sync.db"
+    path = tmp_path / "withings-scale-sync.db"
     Ledger(path).close()
 
     with sqlite3.connect(path) as conn:
@@ -54,14 +54,14 @@ def test_ledger_uses_wal_mode(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 def test_ledger_file_is_private(tmp_path: Path) -> None:
-    path = tmp_path / "scale-sync.db"
+    path = tmp_path / "withings-scale-sync.db"
     Ledger(path).close()
 
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_reopening_keeps_data_and_does_not_rerun_migrations(tmp_path: Path) -> None:
-    path = tmp_path / "scale-sync.db"
+    path = tmp_path / "withings-scale-sync.db"
     with Ledger(path) as first:
         first.record_synced(FULL, NOW)
         first.advance_cursor(1_780_000_000)
@@ -73,7 +73,7 @@ def test_reopening_keeps_data_and_does_not_rerun_migrations(tmp_path: Path) -> N
 
 
 def test_ledger_from_a_newer_version_is_refused(tmp_path: Path) -> None:
-    path = tmp_path / "scale-sync.db"
+    path = tmp_path / "withings-scale-sync.db"
     Ledger(path).close()
     conn = sqlite3.connect(path)
     conn.execute("UPDATE schema_version SET version = 999")
@@ -87,11 +87,11 @@ def test_ledger_from_a_newer_version_is_refused(tmp_path: Path) -> None:
 def test_failed_migration_rolls_back_completely(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "scale-sync.db"
+    path = tmp_path / "withings-scale-sync.db"
     broken = (*MIGRATIONS, ("CREATE TABLE extra (id INTEGER)", "THIS IS NOT SQL"))
     Ledger(path).close()
 
-    monkeypatch.setattr("scale_sync.ledger.MIGRATIONS", broken)
+    monkeypatch.setattr("withings_scale_sync.ledger.MIGRATIONS", broken)
     with pytest.raises(sqlite3.OperationalError):
         Ledger(path)
     monkeypatch.undo()

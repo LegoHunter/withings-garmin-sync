@@ -1,6 +1,6 @@
 name: Build Test Release
 
-# scale-sync's own pipeline (HOMELAB-228). It follows the LCMS service standard
+# withings-scale-sync's own pipeline (HOMELAB-228). It follows the LCMS service standard
 # (LegoHunter/lego-server-configuration, new-service-repo/README.md) where that applies to a Python
 # CronJob, and does not call the shared k8s-service-pipeline.yml, which builds a Maven jar and
 # rolls out a Deployment behind an IngressRoute.
@@ -224,4 +224,4 @@ jobs:
             echo "Tags: \`$RELEASE_TAG\`, \`prod-$MAIN_SHA\`. Built from develop commit $DEVELOP_SHA."
           } > notes.md
           gh release create "$RELEASE_TAG" --repo "$REPO" --target "$MAIN_SHA" \
-            --title "scale-sync $RELEASE_TAG" --notes-file notes.md --generate-notes
+            --title "withings-scale-sync $RELEASE_TAG" --notes-file notes.md --generate-notes

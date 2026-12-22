@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from scale_sync.garmin.fake import FakeGarminUploader
-from scale_sync.garmin.port import (
+from withings_scale_sync.garmin.fake import FakeGarminUploader
+from withings_scale_sync.garmin.port import (
     BodyComposition,
     GarminApiError,
     GarminAuthError,
@@ -13,7 +13,7 @@ from scale_sync.garmin.port import (
     GarminUploader,
     body_composition,
 )
-from scale_sync.models import ExistingWeighIn, WeighIn
+from withings_scale_sync.models import ExistingWeighIn, WeighIn
 
 AT = datetime(2026, 7, 1, 11, 30, tzinfo=UTC)
 FULL = WeighIn(

@@ -3,10 +3,10 @@ from typing import Any
 
 import pytest
 
-from scale_sync.config import Settings
-from scale_sync.models import SkipReason, WeighIn
-from scale_sync.withings.errors import WithingsDataError
-from scale_sync.withings.mapping import is_manual_entry, map_group, map_groups, skip_reason
+from withings_scale_sync.config import Settings
+from withings_scale_sync.models import SkipReason, WeighIn
+from withings_scale_sync.withings.errors import WithingsDataError
+from withings_scale_sync.withings.mapping import is_manual_entry, map_group, map_groups, skip_reason
 
 from .helpers import fixture
 

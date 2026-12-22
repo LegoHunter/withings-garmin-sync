@@ -95,6 +95,12 @@ has been run against a live Garmin account yet.
 - **`visceral_fat_rating` is a whole number** in Garmin's FIT format, so the Withings visceral
   fat index is rounded. Weight is stored to 0.01 kg.
 - **BMI is sent whenever `HEIGHT_M` is set**, including when `SYNC_BODY_COMPOSITION=false`.
+  Without it, Garmin Connect shows a BMI it works out from the height in the Garmin profile.
+- **Garmin labels muscle mass "Skeletal Muscle Mass".** Withings reports total muscle mass
+  (measure type 76), which is roughly twice a true skeletal-muscle figure. The Withings value
+  is sent unchanged, so Garmin shows the same number as the Withings app under a narrower
+  label (for example 60.0 kg / 132.3 lbs at a body weight of 77.0 kg). This is deliberate:
+  the number stays comparable with Withings, and no conversion between the two is reliable.
 
 ### Sync behaviour
 

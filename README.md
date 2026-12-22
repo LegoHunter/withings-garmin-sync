@@ -96,6 +96,33 @@ has been run against a live Garmin account yet.
   fat index is rounded. Weight is stored to 0.01 kg.
 - **BMI is sent whenever `HEIGHT_M` is set**, including when `SYNC_BODY_COMPOSITION=false`.
 
+### Sync behaviour
+
+- **Garmin is contacted only when there is something to upload.** The design's run flow resumes
+  the Garmin session on every run. The service resumes it only once a weigh-in needs checking
+  or uploading, so an hourly run with nothing new makes no Garmin calls. The cost is that an
+  expired Garmin session is reported (exit 21) at the next weigh-in, not before it; `doctor`
+  checks the session on demand.
+- **The first run fetches by measurement date** (`startdate`/`enddate` from `SYNC_START_DATE` to
+  now). Later runs fetch by `lastupdate` from the cursor minus the overlap.
+- **Backfill does not move the cursor.** Its date window says nothing about what else changed
+  since the last routine run.
+- **A Garmin outage does not use up a weigh-in's attempts.** Failures caused by Garmin being
+  down or rate-limiting are recorded but not counted towards `MAX_ATTEMPTS`; otherwise a
+  ten-hour outage would permanently park every pending weigh-in. After three such failures in
+  a row the run stops (exit 31) and the next run tries again.
+- **Exit 31 versus exit 10.** A run exits 31 when Garmin was unavailable and nothing was
+  uploaded, and 10 when some weigh-ins failed while others went through or the failure was
+  specific to a weigh-in.
+- **A weigh-in found already in Garmin is recorded as skipped (`duplicate_in_garmin`)** and is
+  not checked against Garmin again.
+- **Two readings within 2 minutes and 0.05 kg of each other are uploaded once**, because the
+  second matches the first under the duplicate rule.
+- **Extra counters in `run.end`:** `skipped_implausible`, `skipped_manual` and
+  `skipped_max_attempts`, alongside the ones the design lists.
+- **`--dry-run` checks duplicates against the ledger only.** It uses the fake Garmin uploader,
+  as designed, so it cannot see weigh-ins that are in Garmin but not in the ledger.
+
 ### Configuration and storage
 
 - `FAT_MIN_PCT` and `FAT_MAX_PCT` (defaults 2 and 70) are added. §6.1 asks for the body-fat

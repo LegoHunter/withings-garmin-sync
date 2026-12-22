@@ -33,6 +33,7 @@ from garminconnect import (
 )
 
 from scale_sync.garmin.port import (
+    NORMAL_INTERVAL_SECONDS,
     GarminApiError,
     GarminAuthError,
     GarminConsentError,
@@ -45,8 +46,6 @@ from scale_sync.models import ExistingWeighIn, WeighIn
 TOKEN_FILE_NAME = "garmin_tokens.json"  # noqa: S105 - a file name chosen by the library
 MAX_RATE_LIMIT_ATTEMPTS = 3
 RATE_LIMIT_BACKOFF_SECONDS = (5.0, 15.0)
-NORMAL_INTERVAL_SECONDS = 1.0
-BACKFILL_INTERVAL_SECONDS = 3.0
 
 REAUTH_HINT = "Run `scale-sync auth garmin`."
 CONSENT_HINT = (

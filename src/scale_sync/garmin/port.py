@@ -10,6 +10,10 @@ from typing import Protocol
 
 from scale_sync.models import ExistingWeighIn, WeighIn
 
+#: Minimum seconds between uploads: routine runs, and the gentler pace used for backfill.
+NORMAL_INTERVAL_SECONDS = 1.0
+BACKFILL_INTERVAL_SECONDS = 3.0
+
 
 class GarminError(Exception):
     """Base class for everything raised by the Garmin code."""

@@ -214,14 +214,20 @@ class Ledger:
         """Record a successful upload. Counts as one attempt and clears any earlier error."""
         self._write(_UPSERT, weigh_in, now, status=SyncStatus.SYNCED, attempts=1, synced_at=now)
 
-    def record_failed(self, weigh_in: WeighIn, error: str, now: datetime) -> None:
-        """Record a failed upload attempt. Has no effect on an already-synced weigh-in."""
+    def record_failed(
+        self, weigh_in: WeighIn, error: str, now: datetime, *, count_attempt: bool = True
+    ) -> None:
+        """Record a failed upload. Has no effect on an already-synced weigh-in.
+
+        Pass ``count_attempt=False`` for failures that say nothing about the weigh-in itself
+        (Garmin down or rate-limiting), so an outage cannot use up its ``MAX_ATTEMPTS``.
+        """
         self._write(
             _UPSERT_UNLESS_SYNCED,
             weigh_in,
             now,
             status=SyncStatus.FAILED,
-            attempts=1,
+            attempts=1 if count_attempt else 0,
             last_error=error,
         )
 

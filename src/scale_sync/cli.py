@@ -1,9 +1,11 @@
 """Command-line entry point. More subcommands are added in later milestones."""
 
 import getpass
+import logging
 import sys
+import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Annotated
 
 import typer
@@ -11,16 +13,29 @@ import typer
 from scale_sync import __version__
 from scale_sync.config import ConfigError, Settings, load_settings
 from scale_sync.exit_codes import ExitCode
-from scale_sync.garmin.port import GarminAuthError, GarminError
+from scale_sync.garmin.fake import FakeGarminUploader
+from scale_sync.garmin.port import (
+    BACKFILL_INTERVAL_SECONDS,
+    NORMAL_INTERVAL_SECONDS,
+    GarminAuthError,
+    GarminError,
+    GarminUploader,
+)
+from scale_sync.ledger import Ledger
 from scale_sync.locking import LockHeldError, exclusive_lock
 from scale_sync.logging_setup import add_secret_values, configure_logging, new_run_id
-from scale_sync.tokens import WithingsTokenStore
+from scale_sync.sync import SyncResult, run_sync
+from scale_sync.tokens import TokenStoreError, WithingsTokenStore
 from scale_sync.withings.auth import WithingsAuth, new_state, parse_redirect
-from scale_sync.withings.client import new_http_client
+from scale_sync.withings.client import WithingsClient, new_http_client
 from scale_sync.withings.errors import WithingsApiError, WithingsAuthError
 
 if TYPE_CHECKING:
+    import httpx
+
     from scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
+
+log = logging.getLogger(__name__)
 
 app = typer.Typer(
     name="scale-sync",
@@ -81,19 +96,23 @@ def _start() -> Settings:
     return settings
 
 
+def _withings_auth(settings: Settings, http: "httpx.Client") -> WithingsAuth:
+    return WithingsAuth(
+        http,
+        client_id=settings.withings_client_id.get_secret_value(),
+        client_secret=settings.withings_client_secret.get_secret_value(),
+        redirect_uri=settings.withings_redirect_uri,
+        store=WithingsTokenStore(settings.withings_tokens_path),
+    )
+
+
 @auth_app.command("withings")
 def auth_withings() -> None:
     """Authorize access to your Withings account (run once, and again after exit code 20)."""
     settings = _start()
     try:
         with exclusive_lock(settings.lock_path), new_http_client() as http:
-            auth = WithingsAuth(
-                http,
-                client_id=settings.withings_client_id.get_secret_value(),
-                client_secret=settings.withings_client_secret.get_secret_value(),
-                redirect_uri=settings.withings_redirect_uri,
-                store=WithingsTokenStore(settings.withings_tokens_path),
-            )
+            auth = _withings_auth(settings, http)
             state = new_state()
             typer.echo("1. Open this link in a browser and approve access:\n")
             typer.echo(f"   {auth.authorize_url(state)}\n")
@@ -127,6 +146,7 @@ def _garmin_uploader(
     *,
     prompt_credentials: Callable[[], tuple[str, str]] | None = None,
     prompt_mfa: Callable[[], str] | None = None,
+    min_interval: float = NORMAL_INTERVAL_SECONDS,
 ) -> "GarminConnectUploader":
     # Imported here so that only commands that talk to Garmin load the Garmin library.
     from scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
@@ -141,6 +161,7 @@ def _garmin_uploader(
         password=None if password is None else password.get_secret_value(),
         prompt_credentials=prompt_credentials,
         prompt_mfa=prompt_mfa,
+        min_interval=min_interval,
     )
 
 
@@ -191,3 +212,145 @@ def auth_garmin() -> None:
         raise _fail(f"Garmin sign-in failed: {exc}", ExitCode.GARMIN_REAUTH_REQUIRED) from None
     except GarminError as exc:
         raise _fail(f"Garmin is unavailable: {exc}", ExitCode.GARMIN_UNAVAILABLE) from None
+
+
+# --- run and backfill -----------------------------------------------------------------------
+
+
+def _sync(
+    settings: Settings,
+    now: datetime,
+    *,
+    dry_run: bool,
+    backfill: bool,
+    since: date | None,
+    until: date | None,
+) -> tuple[ExitCode, SyncResult | None]:
+    """Do the work of `run`/`backfill` and turn every outcome into an exit code."""
+    try:
+        with (
+            exclusive_lock(settings.lock_path),
+            Ledger(settings.ledger_path) as ledger,
+            new_http_client() as http,
+        ):
+            if not dry_run:
+                ledger.mark_run(now)
+            # Refreshed tokens are saved even in a dry run: rotation leaves no choice.
+            tokens = _withings_auth(settings, http).ensure_fresh(now)
+            garmin: GarminUploader
+            if dry_run:
+                garmin = FakeGarminUploader(
+                    tz=settings.zone,
+                    include_body_composition=settings.sync_body_composition,
+                    height_m=settings.height_m,
+                )
+            else:
+                garmin = _garmin_uploader(
+                    settings,
+                    min_interval=BACKFILL_INTERVAL_SECONDS if backfill else NORMAL_INTERVAL_SECONDS,
+                )
+            result = run_sync(
+                WithingsClient(http, tokens.access_token),
+                garmin,
+                ledger,
+                settings,
+                now,
+                dry_run=dry_run,
+                since=since,
+                until=until,
+            )
+            return result.exit_code, result
+    except LockHeldError:
+        log.info("run.locked", extra={"detail": "another run holds the lock; nothing to do"})
+        return ExitCode.OK, None
+    except (WithingsAuthError, TokenStoreError) as exc:
+        return _failed(exc, ExitCode.WITHINGS_REAUTH_REQUIRED), None
+    except WithingsApiError as exc:
+        return _failed(exc, ExitCode.WITHINGS_UNAVAILABLE), None
+    except Exception as exc:
+        log.exception("run.crashed", extra={"error_class": type(exc).__name__})
+        return ExitCode.UNEXPECTED_ERROR, None
+
+
+def _failed(exc: Exception, code: ExitCode) -> ExitCode:
+    log.error("run.failed", extra={"error_class": type(exc).__name__, "detail": str(exc)})
+    return code
+
+
+def _run_command(
+    *, command: str, dry_run: bool, since: date | None = None, until: date | None = None
+) -> None:
+    settings = _start()
+    started = time.monotonic()
+    now = datetime.now(UTC)
+    log.info(
+        "run.start",
+        extra={
+            "version": __version__,
+            "command": command,
+            "dry_run": dry_run,
+            "since": None if since is None else since.isoformat(),
+            "until": None if until is None else until.isoformat(),
+            "config": settings.summary(),
+        },
+    )
+    code, result = _sync(
+        settings, now, dry_run=dry_run, backfill=command == "backfill", since=since, until=until
+    )
+    counts = {} if result is None else result.counts()
+    log.log(
+        logging.INFO if code is ExitCode.OK else logging.ERROR,
+        "run.end",
+        extra={
+            **counts,
+            "dry_run": dry_run,
+            "duration_s": round(time.monotonic() - started, 2),
+            "exit_code": int(code),
+        },
+    )
+    if settings.log_format == "text" and result is not None:
+        verb = "would upload" if dry_run else "uploaded"
+        skipped = result.fetched - result.uploaded - result.failed
+        typer.echo(
+            f"\nFetched {result.fetched} from Withings: {verb} {result.uploaded}, "
+            f"skipped {skipped}, failed {result.failed}. Exit code {int(code)}."
+        )
+    raise typer.Exit(code)
+
+
+@app.command()
+def run(
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Fetch from Withings and show what would be uploaded. Nothing goes to Garmin "
+            "and the ledger is not changed.",
+        ),
+    ] = False,
+) -> None:
+    """Sync new weigh-ins from Withings to Garmin Connect. This is what the CronJob runs."""
+    _run_command(command="run", dry_run=dry_run)
+
+
+@app.command()
+def backfill(
+    since: Annotated[
+        datetime,
+        typer.Option("--since", formats=["%Y-%m-%d"], help="First day to import (YYYY-MM-DD)."),
+    ],
+    until: Annotated[
+        datetime | None,
+        typer.Option(
+            "--until", formats=["%Y-%m-%d"], help="Last day to import (YYYY-MM-DD). Default: today."
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show what would be uploaded without uploading.")
+    ] = False,
+) -> None:
+    """Import historical weigh-ins, at a gentler pace. Safe to repeat and to mix with `run`."""
+    first, last = since.date(), None if until is None else until.date()
+    if last is not None and last < first:
+        raise _fail("--until must not be earlier than --since.", ExitCode.INVALID_CONFIG)
+    _run_command(command="backfill", dry_run=dry_run, since=first, until=last)

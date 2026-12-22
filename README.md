@@ -19,6 +19,39 @@ uv run mypy
 uv run pytest
 ```
 
+## Container image
+
+`kubernetes/Containerfile` builds the image the CronJob runs. To build and check it locally
+(podman, or docker with `CONTAINER_TOOL=docker`):
+
+```sh
+podman build -f kubernetes/Containerfile -t withings-garmin-sync .
+kubernetes/smoke-test.sh withings-garmin-sync
+```
+
+The smoke test runs the image the way the cluster will: as user `10001:10001`, with a
+read-only root filesystem and only `/tmp` and `/data` writable.
+
+The image's labels record the commit (`org.opencontainers.image.revision`) and the
+`garminconnect` version (`io.legohunter.scale-sync.garminconnect-version`), the dependency
+most likely to need a bump after a change on Garmin's side.
+
+## Build and release pipeline
+
+`.github/workflows/build-test-release.yml`. Images go to
+`quay.io/tvattima/withings-garmin-sync` and are `linux/arm64` only.
+
+| Event | What runs | Image tag |
+| --- | --- | --- |
+| Push to `feature/**` | Tests, image build, smoke test, push | `<commit sha>`, expires after 26 weeks |
+| Pull request into `develop` | Tests only | none |
+| Push to `develop` (a merge) | Tests, the only image build for that commit, smoke test, push | `dev-<commit sha>`, never expires |
+| Push to `main` (the merge of `develop`) | Tests, then no rebuild: the `develop` image gets two more tags and a GitHub Release is created | `prod-<main sha>` and `vYYYY.MM.DD` |
+
+Release by merging a `develop` -> `main` pull request with a **merge commit**. The release job
+refuses a `main` commit that is not such a merge or whose code differs from `develop`. The
+GitHub Release names the image digest to deploy. Nothing is deployed by the pipeline.
+
 ## Differences from the design
 
 Places where the real Withings or Garmin APIs, or the owner's setup, differ from
@@ -148,6 +181,27 @@ has been run against a live Garmin account yet.
   is logged and does not change the exit code.
 - **The `run.start` config summary omits secret settings entirely** and adds
   `healthcheck_enabled` and `garmin_auto_login` flags in their place.
+
+### Image and pipeline
+
+The owner's cluster and CI conventions (the LCMS service standard in
+`LegoHunter/lego-server-configuration`) replace parts of DESIGN.md §13 and §16.3.
+
+- **`kubernetes/Containerfile`, not a root `Dockerfile`**, as in the LCMS service repositories.
+- **`linux/arm64` only.** The design asks for a multi-arch image; the cluster is all arm64, so
+  an amd64 image would have no user. The image is built on GitHub's arm64 runner with
+  Buildah, not with `docker buildx` under emulation.
+- **Images are pushed on every `feature/**` and `develop` push, not only on tags**, and to
+  Quay.
+- **Tags are `<sha>`, `dev-<sha>`, `prod-<sha>` and a date tag `vYYYY.MM.DD`**, not a semver
+  tag. A release promotes the image built for `develop`; it is never rebuilt.
+- **The package is installed into the virtual environment** (`uv sync --no-editable`), so the
+  runtime stage copies only `/app/.venv`, not the source tree.
+- **Extra runtime settings for a read-only root filesystem:** bytecode is compiled at build
+  time, `HOME` is `/tmp`, and `DATA_DIR` defaults to `/data` in the image.
+- **The CI workflow is `build-test-release.yml`**, which replaces the `ci.yml` of milestone 1.
+- **One environment.** The LCMS SANDBOX/DEV/PROD progression is not used: there is one
+  Withings account and one Garmin account.
 
 ### Configuration and storage
 

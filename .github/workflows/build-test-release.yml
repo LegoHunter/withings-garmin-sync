@@ -65,6 +65,13 @@ jobs:
         run: uv run mypy
       - name: Test
         run: uv run pytest --cov --cov-report=term-missing
+      - name: Render the Kubernetes manifests
+        # Proves the kustomization builds, with the image pinned the way a deploy pins it.
+        run: |
+          set -euo pipefail
+          bash kubernetes/deploy.sh "sha256:$(printf '0%.0s' {1..64})" --render > rendered.yaml
+          grep -c '^kind:' rendered.yaml
+          ! grep -q 'set-by-deploy' rendered.yaml
 
   image:
     name: Build and push the image

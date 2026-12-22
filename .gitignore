@@ -17,3 +17,6 @@ dist/
 .coverage
 coverage.xml
 htmlcov/
+
+# Written by kubernetes/deploy.sh at deploy time
+kubernetes/.deploy/

@@ -52,6 +52,70 @@ Release by merging a `develop` -> `main` pull request with a **merge commit**. T
 refuses a `main` commit that is not such a merge or whose code differs from `develop`. The
 GitHub Release names the image digest to deploy. Nothing is deployed by the pipeline.
 
+## Kubernetes
+
+The manifests are in `kubernetes/`, assembled with Kustomize. Everything runs in the
+namespace `scale-sync`.
+
+| File | What it creates |
+| --- | --- |
+| `base/namespace.yaml` | The namespace, with Pod Security "restricted" enforced |
+| `base/external-secret.yaml` | `ExternalSecret` that produces the Secret `scale-sync-secrets` from Infisical |
+| `base/configmap.yaml` | The non-secret settings |
+| `base/pvc.yaml` | The 256Mi data volume `scale-sync-data` (storage class `local-path`) |
+| `base/cronjob.yaml` | The hourly sync, at 17 minutes past |
+| `base/toolbox.yaml` | A Deployment with no replicas, started for sign-ins and for looking at the state |
+| `base/networkpolicy.yaml` | Outbound DNS and HTTPS only; nothing inbound |
+| `optional/healthcheck-external-secret.yaml` | Health-check pings; applied separately |
+| `monitoring/prometheus-rules.yaml` | Alert rules to copy into `lego-server-configuration`; not applied from here |
+
+### The secret in Infisical
+
+Before the first deploy, create one secret in Infisical, project `legohunter.io`,
+environment **Global**, path `/`, named `scale-sync`, with this JSON as its value:
+
+```json
+{"client_id": "<Withings Client ID>", "client_secret": "<Withings Client Secret>"}
+```
+
+External Secrets Operator copies it into the Secret `scale-sync-secrets`. No Secret manifest
+exists in this repository. The Withings tokens and the Garmin session are not in Infisical:
+they change as the service runs, so they live on the data volume.
+
+### Deploying
+
+`kubernetes/deploy.sh` applies the manifests with the image pinned by digest. The digest of a
+version is in its GitHub Release.
+
+```sh
+kubernetes/deploy.sh sha256:<digest> --render   # print the manifests, contact no cluster
+kubernetes/deploy.sh sha256:<digest> --diff     # show what would change
+kubernetes/deploy.sh sha256:<digest>            # apply
+```
+
+It uses kubectl's current context, or the one named in `KUBECTL_CONTEXT`. Applying needs an
+admin context. Applying again is safe: it keeps the data volume and leaves a suspended CronJob
+suspended.
+
+On a new data volume the CronJob fails with exit code 20 until the sign-ins are done. The
+sign-in steps come with the operator runbook (milestone 10); in short, suspend the CronJob,
+start the toolbox, run `scale-sync auth withings`, `auth garmin` and `doctor` in it, stop the
+toolbox, resume the CronJob.
+
+```sh
+kubectl -n scale-sync scale deployment scale-sync-toolbox --replicas=1
+kubectl -n scale-sync exec -it deployment/scale-sync-toolbox -- scale-sync status
+kubectl -n scale-sync scale deployment scale-sync-toolbox --replicas=0
+```
+
+### Alerting
+
+A failed run is a failed Job. `monitoring/prometheus-rules.yaml` holds two rules for the
+cluster's Prometheus, which alerts through Pushover: no successful run for three hours, and
+a CronJob that has never succeeded. They are added to
+`lego-server-configuration/prometheus/prometheus-alerting-values.yaml` by hand. Health-check
+pings (`optional/healthcheck-external-secret.yaml`) are a second, independent route.
+
 ## Differences from the design
 
 Places where the real Withings or Garmin APIs, or the owner's setup, differ from
@@ -202,6 +266,26 @@ The owner's cluster and CI conventions (the LCMS service standard in
 - **The CI workflow is `build-test-release.yml`**, which replaces the `ci.yml` of milestone 1.
 - **One environment.** The LCMS SANDBOX/DEV/PROD progression is not used: there is one
   Withings account and one Garmin account.
+
+### Kubernetes manifests
+
+- **`ExternalSecret`, not `secret.example.yaml`** (DESIGN.md §14.1, §15.1). The Withings
+  Client ID and Secret are read from Infisical by External Secrets Operator. There is no
+  `deploy/secret.yaml` to fill in.
+- **`HEALTHCHECK_URL` is in a second, optional Secret** (`scale-sync-healthcheck`), because an
+  `ExternalSecret` fails as a whole when one of its values is missing in Infisical.
+- **`kubernetes/` with `base` and `overlays/prod`, not `deploy/`**, as in the LCMS service
+  repositories.
+- **The image is set by `kubernetes/deploy.sh` as a digest**, not by editing `<REGISTRY>` and
+  `<TAG>` in `kustomization.yaml`. The committed manifests carry a tag that does not exist.
+- **The toolbox is a Deployment with no replicas, not a Pod manifest** (§14.3). It is applied
+  with everything else, so it always has the CronJob's image, and it is started and stopped
+  with `kubectl scale`. It sleeps until stopped, not for an hour, and has the same
+  read-only root filesystem and dropped capabilities as the CronJob.
+- **The NetworkPolicy is always applied**, not optional (§14.4). It is by port; the cluster
+  has no network plugin with host-name rules.
+- **Added to the pods:** `automountServiceAccountToken: false` and a size limit on `/tmp`.
+- **The namespace enforces Pod Security "restricted".**
 
 ### Configuration and storage
 

@@ -1,0 +1,18 @@
+# The pods here call Withings, Garmin and (optionally) the health-check service over HTTPS and
+# nothing else (DESIGN.md §14.4). Nothing calls them.
+#
+# Limiting egress to named hosts would need a network plugin with DNS-based rules, which this
+# cluster does not have, so the rule is by port: DNS, and HTTPS to anywhere.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scale-sync
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - ports:
+        - {protocol: TCP, port: 443}

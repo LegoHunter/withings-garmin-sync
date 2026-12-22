@@ -1,0 +1,17 @@
+# The one environment scale-sync has: the owner's real Withings and Garmin accounts. It is named
+# prod, as in the LCMS service repositories, so the layout is the one the cluster's tooling expects.
+#
+# Do not apply this directory directly: its image is a placeholder. Use kubernetes/deploy.sh,
+# which adds the digest of a released image.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: scale-sync
+
+labels:
+  - pairs:
+      app.kubernetes.io/instance: prod
+    includeTemplates: true
+
+resources:
+  - ../../base

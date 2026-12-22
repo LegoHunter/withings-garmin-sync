@@ -1,8 +1,10 @@
 import json
+import sqlite3
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -16,12 +18,12 @@ from scale_sync import __version__, cli
 from scale_sync.cli import app
 from scale_sync.ledger import Ledger
 from scale_sync.locking import exclusive_lock
-from scale_sync.models import SyncStatus
+from scale_sync.models import SyncStatus, WeighIn
 from scale_sync.tokens import WithingsTokens, WithingsTokenStore
 from scale_sync.withings.auth import TOKEN_URL
 from scale_sync.withings.client import MEASURE_URL, WithingsClient
 
-from .garmin_stub import StubGarmin, write_tokens
+from .garmin_stub import StubGarmin, http_error, write_tokens
 from .helpers import fixture, form
 
 runner = CliRunner()
@@ -224,7 +226,7 @@ def intervals(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     real = cli._garmin_uploader
 
     def spy(settings: Any, **kwargs: Any) -> Any:
-        seen.append(kwargs["min_interval"])
+        seen.append(kwargs.get("min_interval", -1.0))
         return real(settings, **kwargs | {"min_interval": 0})
 
     monkeypatch.setattr(cli, "_garmin_uploader", spy)
@@ -429,3 +431,446 @@ def test_unexpected_error_exits_1_and_is_logged(
     assert result.exit_code == 1
     assert "run.crashed" in result.output
     assert "RuntimeError" in result.output
+
+
+# --- health-check pings ---------------------------------------------------------------------
+
+PING_URL = "https://hc.example.test/ping/1b2c3d4e-secret-uuid"
+
+
+@pytest.fixture
+def pings(ready: Path, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setenv("HEALTHCHECK_URL", PING_URL)
+    return SimpleNamespace(
+        ok=respx_mock.get(PING_URL).respond(200),
+        fail=respx_mock.post(PING_URL + "/fail").respond(200),
+        data_dir=ready,
+    )
+
+
+@freeze_time(FROZEN)
+@pytest.mark.usefixtures("intervals")
+def test_successful_run_pings_the_healthcheck(pings: Any) -> None:
+    result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 0, result.output
+    assert (pings.ok.call_count, pings.fail.call_count) == (1, 0)
+    assert "healthcheck.ping.ok" in result.output
+    assert "secret-uuid" not in result.output
+    assert "healthcheck_enabled" in result.output
+
+
+@freeze_time(FROZEN)
+def test_failed_run_pings_the_fail_address_with_the_exit_code(pings: Any) -> None:
+    (pings.data_dir / "withings" / "tokens.json").unlink()
+
+    result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 20
+    assert (pings.ok.call_count, pings.fail.call_count) == (0, 1)
+    assert pings.fail.calls.last.request.content == b"scale-sync exit code 20"
+
+
+@freeze_time(FROZEN)
+@pytest.mark.usefixtures("intervals")
+def test_a_failing_ping_does_not_change_the_exit_code(
+    pings: Any, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.get(PING_URL).respond(500)
+
+    result = runner.invoke(app, ["run"])
+
+    assert result.exit_code == 0, result.output
+    assert "healthcheck.ping.failed" in result.output
+
+
+@freeze_time(FROZEN)
+@pytest.mark.usefixtures("intervals")
+def test_dry_runs_backfills_and_locked_runs_do_not_ping(pings: Any) -> None:
+    assert runner.invoke(app, ["run", "--dry-run"]).exit_code == 0
+    assert runner.invoke(app, ["backfill", "--since", "2026-06-22"]).exit_code == 0
+    with exclusive_lock(pings.data_dir / ".lock"):
+        assert runner.invoke(app, ["run"]).exit_code == 0
+
+    assert (pings.ok.call_count, pings.fail.call_count) == (0, 0)
+
+
+# --- status ---------------------------------------------------------------------------------
+
+
+def weigh_in(grpid: int, kg: float = 75.75) -> WeighIn:
+    return WeighIn(grpid=grpid, measured_at=datetime(2026, 7, 1, 11, 30, tzinfo=UTC), weight_kg=kg)
+
+
+@freeze_time(FROZEN)
+def test_status_before_anything_has_been_set_up(configured: Path) -> None:
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 0, result.output
+    assert "not created yet" in result.output
+    assert "Withings:        not authorized. Run `scale-sync auth withings`." in result.output
+    assert "Garmin:          not signed in. Run `scale-sync auth garmin`." in result.output
+    assert not (configured / "scale-sync.db").exists()
+
+
+@freeze_time(FROZEN)
+@pytest.mark.usefixtures("intervals")
+def test_status_after_a_run(ready: Path) -> None:
+    assert runner.invoke(app, ["run"]).exit_code == 0
+
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 0, result.output
+    assert f"scale-sync {__version__}" in result.output
+    assert "Last run:        2026-07-10 08:00 EDT (about a minute ago)" in result.output
+    assert "Last success:    2026-07-10 08:00 EDT (about a minute ago)" in result.output
+    assert "STALE" not in result.output
+    # The newest fixture group was modified at 2026-07-06 11:30:20 UTC.
+    assert "Fetch cursor:    2026-07-06 07:30 EDT (4 days ago)" in result.output
+    assert "Weigh-ins:       4 synced, 1 skipped, 0 failed" in result.output
+    assert "Failed weigh-ins" not in result.output
+    assert "Access token valid until 2026-07-10 10:00 EDT (in 2 hours)" in result.output
+    assert "Access token valid until 2027-01-15 03:00 EST" in result.output
+    # A report for a person: no log lines mixed in, and no tokens.
+    assert "run.start" not in result.output
+    assert "stored-access-token" not in result.output
+    assert "stored-refresh-token" not in result.output
+
+
+@freeze_time(FROZEN)
+def test_status_lists_failed_weigh_ins_and_flags_a_stale_sync(
+    ready: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MAX_ATTEMPTS", "2")
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    with Ledger(ready / "scale-sync.db") as ledger:
+        ledger.record_failed(weigh_in(101), "GarminApiError: HTTP 400", now)
+        ledger.record_failed(weigh_in(202, 80.0), "GarminApiError: HTTP 400", now)
+        ledger.record_failed(weigh_in(202, 80.0), "GarminApiError: still HTTP 400", now)
+        ledger.mark_success(now - timedelta(hours=72))
+
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 0, result.output
+    assert "(3 days ago)  << STALE: more than 48 hours ago" in result.output
+    assert "Fetch cursor:    not set" in result.output
+    assert "0 synced, 0 skipped, 2 failed" in result.output
+    assert (
+        "101  2026-07-01 07:30  75.75kg (167.0lb)  (attempt 1 of 2; retried on the next run)"
+        in result.output
+    )
+    assert "gave up after 2 attempts; `scale-sync retry 202` to try again" in result.output
+    assert "GarminApiError: still HTTP 400" in result.output
+
+
+@freeze_time(FROZEN)
+def test_status_with_an_unreadable_withings_token_file(ready: Path) -> None:
+    (ready / "withings" / "tokens.json").write_text("{broken")
+
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 0, result.output
+    assert "token file is unreadable" in result.output
+
+
+# --- retry ----------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_failed(configured: Path) -> Path:
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    path = configured / "scale-sync.db"
+    with Ledger(path) as ledger:
+        for grpid in (101, 202):
+            ledger.record_failed(weigh_in(grpid), "GarminApiError: HTTP 400", now)
+            ledger.record_failed(weigh_in(grpid), "GarminApiError: HTTP 400", now)
+        ledger.record_synced(weigh_in(303), now)
+    return path
+
+
+def attempts(path: Path, grpid: int) -> int:
+    with Ledger(path) as ledger:
+        entry = ledger.get(grpid)
+        assert entry is not None
+        return entry.attempts
+
+
+def test_retry_resets_one_failed_weigh_in(two_failed: Path) -> None:
+    result = runner.invoke(app, ["retry", "101"])
+
+    assert result.exit_code == 0, result.output
+    assert "Reset weigh-in 101" in result.output
+    assert (attempts(two_failed, 101), attempts(two_failed, 202)) == (0, 2)
+
+
+def test_retry_all_failed(two_failed: Path) -> None:
+    result = runner.invoke(app, ["retry", "--all-failed"])
+
+    assert result.exit_code == 0, result.output
+    assert "Reset 2 failed weigh-in(s)" in result.output
+    assert (attempts(two_failed, 101), attempts(two_failed, 202)) == (0, 0)
+    assert attempts(two_failed, 303) == 1
+
+    again = runner.invoke(app, ["retry", "--all-failed"])
+    assert again.exit_code == 0
+    assert "Reset 2 failed" in again.output
+
+
+def test_retry_all_failed_with_nothing_failed(configured: Path) -> None:
+    result = runner.invoke(app, ["retry", "--all-failed"])
+
+    assert result.exit_code == 0, result.output
+    assert "There are no failed weigh-ins." in result.output
+
+
+@pytest.mark.parametrize(("grpid", "state"), [("303", "synced"), ("999", "not in the ledger")])
+def test_retry_refuses_a_weigh_in_that_has_not_failed(
+    two_failed: Path, grpid: str, state: str
+) -> None:
+    result = runner.invoke(app, ["retry", grpid])
+
+    assert result.exit_code == 1
+    assert f"Weigh-in {grpid} is {state}" in result.output
+
+
+@pytest.mark.parametrize("arguments", [["retry"], ["retry", "101", "--all-failed"]])
+def test_retry_needs_exactly_one_target(two_failed: Path, arguments: list[str]) -> None:
+    result = runner.invoke(app, arguments)
+
+    assert result.exit_code == 2
+    assert "--all-failed" in result.output
+    assert attempts(two_failed, 101) == 2
+
+
+def test_retry_refuses_to_run_while_the_data_directory_is_locked(two_failed: Path) -> None:
+    with exclusive_lock(two_failed.parent / ".lock"):
+        result = runner.invoke(app, ["retry", "101"])
+
+    assert result.exit_code == 1
+    assert "Suspend the CronJob" in result.output
+    assert attempts(two_failed, 101) == 2
+
+
+# --- doctor ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def healthy(ready: Path, respx_mock: respx.MockRouter) -> Path:
+    respx_mock.post(TOKEN_URL).respond(json=fixture("token_response.json"))
+    return ready
+
+
+def marks(output: str) -> dict[str, str]:
+    """Check name -> PASS/FAIL/SKIP."""
+    found = {}
+    for line in output.splitlines():
+        mark, _, rest = line.partition("  ")
+        if mark in ("PASS", "FAIL", "SKIP"):
+            found[rest.split(":")[0]] = mark
+    return found
+
+
+ALL_CHECKS = [
+    "Configuration",
+    "Data directory writable",
+    "Ledger opens",
+    "Withings tokens present",
+    "Withings tokens refresh",
+    "Withings API reachable",
+    "Garmin session resumes",
+    "Garmin upload consent",
+    "Garmin weigh-ins readable",
+]
+
+
+@freeze_time(FROZEN)
+def test_doctor_passes_every_check_and_keeps_the_refreshed_tokens(
+    healthy: Path, respx_mock: respx.MockRouter
+) -> None:
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 0, result.output
+    assert marks(result.output) == dict.fromkeys(ALL_CHECKS, "PASS")
+    assert "All checks passed." in result.output
+    saved = WithingsTokenStore(healthy / "withings" / "tokens.json").load()
+    assert saved is not None
+    assert saved.refresh_token == "fixture-refresh-token-0001"
+    probe = respx_mock.calls.last.request
+    assert probe.headers["Authorization"] == "Bearer fixture-access-token-0001"
+    assert form(probe)["lastupdate"] == str(
+        int(datetime(2026, 7, 10, 12, 0, tzinfo=UTC).timestamp())
+    )
+    assert StubGarmin.instances[-1].uploads == []
+    assert StubGarmin.instances[-1].days_requested == ["2026-07-10"]
+    for secret in (
+        "fixture-refresh-token-0001",
+        "fixture-access-token-0001",
+        "client-secret-value",
+    ):
+        assert secret not in result.output
+
+
+def test_doctor_with_invalid_configuration_exits_2() -> None:
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 2
+    assert marks(result.output) == {"Configuration": "FAIL"}
+    assert "WITHINGS_CLIENT_ID" in result.output
+
+
+@freeze_time(FROZEN)
+def test_doctor_without_withings_tokens_still_checks_garmin(healthy: Path) -> None:
+    (healthy / "withings" / "tokens.json").unlink()
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    found = marks(result.output)
+    assert found["Withings tokens present"] == "FAIL"
+    assert found["Withings tokens refresh"] == found["Withings API reachable"] == "SKIP"
+    assert found["Garmin session resumes"] == found["Garmin weigh-ins readable"] == "PASS"
+    assert "1 check(s) failed." in result.output
+    assert "scale-sync auth withings" in result.output
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_a_rejected_refresh_token(
+    healthy: Path, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.post(TOKEN_URL).respond(json={"status": 401, "body": {}, "error": "invalid_token"})
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    found = marks(result.output)
+    assert (found["Withings tokens present"], found["Withings tokens refresh"]) == ("PASS", "FAIL")
+    assert found["Withings API reachable"] == "SKIP"
+    assert "scale-sync auth withings" in result.output
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_withings_being_unreachable(
+    healthy: Path, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        cli, "WithingsClient", lambda http, token: WithingsClient(http, token, sleep=lambda s: None)
+    )
+    respx_mock.post(MEASURE_URL).respond(503)
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    found = marks(result.output)
+    assert (found["Withings tokens refresh"], found["Withings API reachable"]) == ("PASS", "FAIL")
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_an_expired_garmin_session(healthy: Path) -> None:
+    StubGarmin.token_error = GarminConnectAuthenticationError("DI token refresh failed: 401")
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    found = marks(result.output)
+    assert found["Withings API reachable"] == "PASS"
+    assert found["Garmin session resumes"] == "FAIL"
+    assert found["Garmin upload consent"] == found["Garmin weigh-ins readable"] == "SKIP"
+    assert "scale-sync auth garmin" in result.output
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_missing_upload_consent(healthy: Path) -> None:
+    StubGarmin.consent = False
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    found = marks(result.output)
+    assert (found["Garmin session resumes"], found["Garmin upload consent"]) == ("PASS", "FAIL")
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_a_ledger_from_a_newer_version(healthy: Path) -> None:
+    with Ledger(healthy / "scale-sync.db"):
+        pass
+    with sqlite3.connect(healthy / "scale-sync.db") as connection:
+        connection.execute("UPDATE schema_version SET version = 99")
+    connection.close()
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert marks(result.output)["Ledger opens"] == "FAIL"
+    assert "Deploy a newer image" in result.output
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_a_data_directory_it_cannot_write_to(
+    healthy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError("read-only file system")
+
+    monkeypatch.setattr(cli.tempfile, "NamedTemporaryFile", refuse)
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert marks(result.output) == {"Configuration": "PASS", "Data directory writable": "FAIL"}
+
+
+@freeze_time(FROZEN)
+def test_doctor_while_another_process_holds_the_lock(
+    healthy: Path, respx_mock: respx.MockRouter
+) -> None:
+    with exclusive_lock(healthy / ".lock"):
+        result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert marks(result.output)["No other scale-sync process running"] == "FAIL"
+    # Nothing was refreshed behind the back of the process that holds the lock.
+    assert not respx_mock.calls
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_a_corrupt_withings_token_file(healthy: Path) -> None:
+    (healthy / "withings" / "tokens.json").write_text("{broken")
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    assert marks(result.output)["Withings tokens present"] == "FAIL"
+    assert "not valid JSON" in result.output
+
+
+@freeze_time(FROZEN)
+def test_doctor_reports_garmin_calls_that_fail_after_the_session_resumes(
+    healthy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*args: Any, **kwargs: Any) -> None:
+        raise http_error(503)
+
+    monkeypatch.setattr(StubGarmin, "has_upload_consent", down)
+    monkeypatch.setattr(StubGarmin, "get_daily_weigh_ins", down)
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert result.exit_code == 1
+    found = marks(result.output)
+    assert found["Garmin session resumes"] == "PASS"
+    assert found["Garmin upload consent"] == found["Garmin weigh-ins readable"] == "FAIL"
+    assert "2 check(s) failed." in result.output
+
+
+@freeze_time(FROZEN)
+def test_status_with_a_ledger_from_a_newer_version_exits_1(ready: Path) -> None:
+    with Ledger(ready / "scale-sync.db"):
+        pass
+    with sqlite3.connect(ready / "scale-sync.db") as connection:
+        connection.execute("UPDATE schema_version SET version = 99")
+    connection.close()
+
+    result = runner.invoke(app, ["status"])
+
+    assert result.exit_code == 1
+    assert "Deploy a newer image" in result.output

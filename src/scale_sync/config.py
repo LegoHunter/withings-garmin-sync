@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
@@ -109,11 +109,21 @@ class Settings(BaseSettings):
 
     def summary(self) -> dict[str, Any]:
         """Configuration for the ``run.start`` log event, with secrets left out."""
+        secret_fields = {
+            name
+            for name, field in type(self).model_fields.items()
+            if field.annotation is SecretStr or SecretStr in get_args(field.annotation)
+        }
+        # Secret settings are left out whether or not they are set, so that the log does not
+        # show a redaction marker for a value that was never given.
         return {
             name: str(value) if isinstance(value, Path | date) else value
             for name, value in self.__dict__.items()
-            if not isinstance(value, SecretStr)
-        } | {"healthcheck_enabled": self.healthcheck_url is not None}
+            if name not in secret_fields
+        } | {
+            "healthcheck_enabled": self.healthcheck_url is not None,
+            "garmin_auto_login": self.garmin_email is not None and self.garmin_password is not None,
+        }
 
 
 def load_settings() -> Settings:

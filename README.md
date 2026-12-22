@@ -129,6 +129,26 @@ has been run against a live Garmin account yet.
 - **`--dry-run` checks duplicates against the ledger only.** It uses the fake Garmin uploader,
   as designed, so it cannot see weigh-ins that are in Garmin but not in the ledger.
 
+### Operator commands and alerting
+
+- **`doctor` really refreshes the Withings tokens.** That is the only proof the stored refresh
+  token still works. The new tokens are saved as in a normal run, and `doctor` holds the run
+  lock while it does so; if another process holds the lock it reports that as a failed check.
+- **`doctor` has three checks the design does not list:** Garmin upload consent, reading
+  today's weigh-ins from Garmin (the call the duplicate check depends on), and that no other
+  scale-sync process is running.
+- **`doctor` exits 2 for invalid configuration and 1 for any other failed check.** It does not
+  use the 20/21/30/31 codes; the failing lines say what to do.
+- **`retry` takes the run lock**, and exits 1 for a weigh-in that is not in the failed state.
+- **`status` shows only the access-token expiry for Garmin.** The library does not expose when
+  the sign-in itself expires (see the Garmin section above).
+- **Health-check pings are sent by `run` only.** `backfill`, `--dry-run` and a run that found
+  the lock held send nothing. A failure is reported with `POST <URL>/fail` and the exit code in
+  the body. Exit 10 (partial failure) is reported as a failure. A ping that cannot be delivered
+  is logged and does not change the exit code.
+- **The `run.start` config summary omits secret settings entirely** and adds
+  `healthcheck_enabled` and `garmin_auto_login` flags in their place.
+
 ### Configuration and storage
 
 - `FAT_MIN_PCT` and `FAT_MAX_PCT` (defaults 2 and 70) are added. §6.1 asks for the body-fat

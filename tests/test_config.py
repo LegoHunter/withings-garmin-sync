@@ -162,3 +162,17 @@ def test_summary_leaves_out_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not {"withings_client_secret", "withings_client_id", "healthcheck_url"} & set(summary)
     assert "abc-123" not in str(summary)
     assert CLIENT_SECRET not in str(summary)
+
+
+def test_summary_leaves_out_secret_settings_that_are_not_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WITHINGS_CLIENT_ID", "abc-123")
+    monkeypatch.setenv("WITHINGS_CLIENT_SECRET", CLIENT_SECRET)
+
+    summary = load_settings().summary()
+
+    # Their names would otherwise be shown with a redaction marker, as if they held a value.
+    assert not {"healthcheck_url", "garmin_password", "garmin_email"} & set(summary)
+    assert summary["healthcheck_enabled"] is False
+    assert summary["garmin_auto_login"] is False

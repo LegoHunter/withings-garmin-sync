@@ -14,9 +14,9 @@ from scale_sync.logging_setup import (
     new_run_id,
 )
 
-ACCESS_TOKEN = "at-9f8e7d6c5b4a"  # noqa: S105
-REFRESH_TOKEN = "rt-1a2b3c4d5e6f"  # noqa: S105
-CLIENT_SECRET = "cs-0123456789abcdef"  # noqa: S105
+ACCESS_TOKEN = "at-9f8e7d6c5b4a"
+REFRESH_TOKEN = "rt-1a2b3c4d5e6f"
+CLIENT_SECRET = "cs-0123456789abcdef"
 
 log = logging.getLogger("scale_sync.test")
 

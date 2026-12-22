@@ -5,7 +5,7 @@ import pytest
 
 from scale_sync.config import ConfigError, load_settings
 
-CLIENT_SECRET = "s3cr3t-client-value"  # noqa: S105
+CLIENT_SECRET = "s3cr3t-client-value"
 
 
 @pytest.fixture

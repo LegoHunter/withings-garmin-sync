@@ -43,6 +43,13 @@ case "$mode" in
     ;;
   --diff)
     echo "Context: ${KUBECTL_CONTEXT:-$(kubectl config current-context)}" >&2
+    # kubectl diff cannot compare against a namespace that does not exist (first deployment).
+    if ! "${kubectl[@]}" get namespace withings-scale-sync >/dev/null 2>&1; then
+      echo "The namespace withings-scale-sync does not exist yet, so nothing can be compared." >&2
+      echo "A deploy would create all of this (nothing has been changed):" >&2
+      "${kubectl[@]}" apply --dry-run=client -k "$here/.deploy"
+      exit
+    fi
     # kubectl diff exits 1 when there are differences; that is not a failure here.
     "${kubectl[@]}" diff -k "$here/.deploy" || [ $? -eq 1 ]
     ;;

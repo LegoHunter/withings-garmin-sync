@@ -49,6 +49,14 @@ if ($Render) {
 }
 Write-Host "Context: $shown"
 if ($Diff) {
+    # kubectl diff cannot compare against a namespace that does not exist (first deployment).
+    kubectl @target get namespace withings-scale-sync *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'The namespace withings-scale-sync does not exist yet, so nothing can be compared.'
+        Write-Host 'A deploy would create all of this (nothing has been changed):'
+        kubectl @target apply --dry-run=client -k $work
+        exit $LASTEXITCODE
+    }
     kubectl @target diff -k $work
     # kubectl diff exits 1 when there are differences; that is not a failure here.
     if ($LASTEXITCODE -gt 1) { exit $LASTEXITCODE }

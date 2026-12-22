@@ -1,0 +1,3 @@
+# Shell scripts and the Containerfile run on Linux: keep LF endings on every checkout.
+*.sh text eol=lf
+kubernetes/Containerfile text eol=lf

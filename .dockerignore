@@ -1,0 +1,9 @@
+# Keeps the build context small and local state out of the image. Podman and Buildah read this
+# file; .dockerignore is a copy for Docker.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+**/__pycache__/
+**/*.pyc

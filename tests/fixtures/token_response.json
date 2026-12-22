@@ -1,0 +1,12 @@
+{
+  "status": 0,
+  "body": {
+    "userid": 363,
+    "access_token": "fixture-access-token-0001",
+    "refresh_token": "fixture-refresh-token-0001",
+    "expires_in": 10800,
+    "scope": "user.metrics",
+    "csrf_token": "fixture-csrf",
+    "token_type": "Bearer"
+  }
+}

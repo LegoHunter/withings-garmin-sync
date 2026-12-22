@@ -1,0 +1,69 @@
+{
+  "status": 0,
+  "body": {
+    "updatetime": 1783400000,
+    "timezone": "America/New_York",
+    "measuregrps": [
+      {
+        "grpid": 5000000003,
+        "attrib": 0,
+        "date": 1783078200,
+        "created": 1783078220,
+        "modified": 1783078220,
+        "category": 1,
+        "deviceid": "0000000000000000000000000000000000000000",
+        "hash_deviceid": "0000000000000000000000000000000000000000",
+        "measures": [
+          {
+            "value": 80000,
+            "type": 1,
+            "unit": -3,
+            "algo": 0,
+            "fm": 131
+          },
+          {
+            "value": 16000,
+            "type": 8,
+            "unit": -3,
+            "algo": 0,
+            "fm": 131
+          },
+          {
+            "value": 44000,
+            "type": 77,
+            "unit": -3,
+            "algo": 0,
+            "fm": 131
+          }
+        ],
+        "modelid": 10,
+        "model": "Body Scan",
+        "comment": null
+      },
+      {
+        "grpid": 5000000002,
+        "attrib": 0,
+        "date": 1782991800,
+        "created": 1782991820,
+        "modified": 1782991820,
+        "category": 1,
+        "deviceid": "0000000000000000000000000000000000000000",
+        "hash_deviceid": "0000000000000000000000000000000000000000",
+        "measures": [
+          {
+            "value": 75500,
+            "type": 1,
+            "unit": -3,
+            "algo": 0,
+            "fm": 131
+          }
+        ],
+        "modelid": 10,
+        "model": "Body Scan",
+        "comment": null
+      }
+    ],
+    "more": 1,
+    "offset": 2
+  }
+}

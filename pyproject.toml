@@ -5,7 +5,9 @@ description = "Sync Withings scale weigh-ins to Garmin Connect"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.28",
     "pydantic-settings>=2.7",
+    "tenacity>=9.0",
     "typer>=0.15",
     "tzdata>=2025.1",
 ]
@@ -15,9 +17,11 @@ scale-sync = "scale_sync.cli:app"
 
 [dependency-groups]
 dev = [
+    "freezegun>=1.5",
     "mypy>=1.13",
     "pytest>=8.3",
     "pytest-cov>=6.0",
+    "respx>=0.22",
     "ruff>=0.8",
 ]
 

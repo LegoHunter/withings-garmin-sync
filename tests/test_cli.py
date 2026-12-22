@@ -1,9 +1,18 @@
+import json
 from importlib.metadata import version
+from pathlib import Path
 
+import httpx
+import pytest
+import respx
 from typer.testing import CliRunner
 
 from scale_sync import __version__
 from scale_sync.cli import app
+from scale_sync.locking import exclusive_lock
+from scale_sync.withings.auth import TOKEN_URL
+
+from .helpers import fixture, form
 
 runner = CliRunner()
 
@@ -24,3 +33,89 @@ def test_no_arguments_shows_help() -> None:
 
     assert "Usage" in result.output
     assert "--version" in result.output
+
+
+# --- auth withings --------------------------------------------------------------------------
+
+REDIRECT = "http://localhost:8765/callback"
+
+
+@pytest.fixture
+def configured(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    monkeypatch.setenv("WITHINGS_CLIENT_ID", "client-id-value")
+    monkeypatch.setenv("WITHINGS_CLIENT_SECRET", "client-secret-value")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LOG_FORMAT", "text")
+    monkeypatch.setattr("scale_sync.cli.new_state", lambda: "state-1")
+    return tmp_path
+
+
+def test_auth_withings_saves_tokens(configured: Path, respx_mock: respx.MockRouter) -> None:
+    route = respx_mock.post(TOKEN_URL).respond(json=fixture("token_response.json"))
+
+    result = runner.invoke(
+        app, ["auth", "withings"], input=f"{REDIRECT}?code=the-code&state=state-1\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "https://account.withings.com/oauth2_user/authorize2?" in result.output
+    assert "state=state-1" in result.output
+    assert "Withings is authorized" in result.output
+    assert form(route.calls.last.request)["code"] == "the-code"
+    saved = json.loads((configured / "withings" / "tokens.json").read_text())
+    assert saved["refresh_token"] == "fixture-refresh-token-0001"
+    for secret in (
+        "fixture-refresh-token-0001",
+        "fixture-access-token-0001",
+        "client-secret-value",
+    ):
+        assert secret not in result.output
+
+
+def test_auth_withings_rejects_a_mismatched_state(
+    configured: Path, respx_mock: respx.MockRouter
+) -> None:
+    result = runner.invoke(
+        app, ["auth", "withings"], input=f"{REDIRECT}?code=the-code&state=forged\n"
+    )
+
+    assert result.exit_code == 20
+    assert "state" in result.output
+    assert not respx_mock.calls
+    assert not (configured / "withings" / "tokens.json").exists()
+
+
+def test_auth_withings_expired_code_exits_20_with_a_hint(
+    configured: Path, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.post(TOKEN_URL).respond(json={"status": 503, "body": {}, "error": "invalid code"})
+
+    result = runner.invoke(app, ["auth", "withings"], input="stale-code\n")
+
+    assert result.exit_code == 20
+    assert "30 seconds" in result.output
+
+
+def test_auth_withings_network_failure_exits_30(
+    configured: Path, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.post(TOKEN_URL).mock(side_effect=httpx.ConnectError("no route"))
+
+    result = runner.invoke(app, ["auth", "withings"], input="the-code\n")
+
+    assert result.exit_code == 30
+
+
+def test_auth_withings_refuses_to_run_while_the_data_directory_is_locked(configured: Path) -> None:
+    with exclusive_lock(configured / ".lock"):
+        result = runner.invoke(app, ["auth", "withings"], input="the-code\n")
+
+    assert result.exit_code == 1
+    assert "Suspend the CronJob" in result.output
+
+
+def test_invalid_configuration_exits_2_and_names_the_variable() -> None:
+    result = runner.invoke(app, ["auth", "withings"])
+
+    assert result.exit_code == 2
+    assert "WITHINGS_CLIENT_ID" in result.output

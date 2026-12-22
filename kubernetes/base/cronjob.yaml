@@ -1,0 +1,77 @@
+# The hourly sync (DESIGN.md §14.2). What a run does is in README.md; the exit codes that mark a
+# Job failed are in DESIGN.md §11.
+#
+# Needs the Secret scale-sync-secrets (external-secret.yaml).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scale-sync
+spec:
+  # Hourly at :17, off the hour to stay clear of other jobs and of Withings' own busy minute.
+  schedule: "17 * * * *"
+  timeZone: America/New_York
+  # A run still going when the next is due is left to finish; the next one is skipped.
+  concurrencyPolicy: Forbid
+  # If the cluster was down at :17, the run is still started up to 15 minutes late.
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      # No retry inside an hour: the next scheduled run is the retry (DESIGN.md §11).
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: sync
+        spec:
+          restartPolicy: Never
+          # Nothing here uses the Kubernetes API.
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: scale-sync
+              # The tag is a placeholder that cannot be pulled: every deploy pins the image by
+              # digest (kubernetes/deploy.sh).
+              image: quay.io/tvattima/withings-garmin-sync:set-by-deploy
+              args: ["run"]
+              envFrom:
+                - configMapRef:
+                    name: scale-sync-config
+                - secretRef:
+                    name: scale-sync-secrets
+                # Only exists if optional/healthcheck-external-secret.yaml was applied.
+                - secretRef:
+                    name: scale-sync-healthcheck
+                    optional: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: scale-sync-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

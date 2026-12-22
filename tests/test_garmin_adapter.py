@@ -14,18 +14,18 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from scale_sync.garmin.garminconnect_adapter import (
+from withings_scale_sync.garmin.garminconnect_adapter import (
     GarminConnectUploader,
     parse_existing,
     translate_error,
 )
-from scale_sync.garmin.port import (
+from withings_scale_sync.garmin.port import (
     GarminApiError,
     GarminAuthError,
     GarminConsentError,
     GarminUnavailableError,
 )
-from scale_sync.models import ExistingWeighIn, WeighIn
+from withings_scale_sync.models import ExistingWeighIn, WeighIn
 
 from .garmin_stub import StubGarmin, http_error, write_tokens
 
@@ -104,7 +104,7 @@ def test_resume_uses_stored_tokens_without_credentials(token_dir: Path, clock: C
 
 
 def test_resume_without_a_token_file_requires_auth(token_dir: Path, clock: Clock) -> None:
-    with pytest.raises(GarminAuthError, match="scale-sync auth garmin"):
+    with pytest.raises(GarminAuthError, match="withings-scale-sync auth garmin"):
         make(token_dir, clock).resume()
 
     assert StubGarmin.instances == []
@@ -114,7 +114,7 @@ def test_resume_with_rejected_tokens_requires_auth(token_dir: Path, clock: Clock
     write_tokens(token_dir)
     StubGarmin.token_error = GarminConnectAuthenticationError("DI token refresh failed: 401")
 
-    with pytest.raises(GarminAuthError, match="scale-sync auth garmin"):
+    with pytest.raises(GarminAuthError, match="withings-scale-sync auth garmin"):
         make(token_dir, clock).resume()
 
 
@@ -377,7 +377,7 @@ def test_rejected_session_on_upload_is_an_auth_error(
     uploader, garmin = resumed(token_dir, clock)
     garmin.upload_results = [http_error(status)]
 
-    with pytest.raises(GarminAuthError, match="scale-sync auth garmin"):
+    with pytest.raises(GarminAuthError, match="withings-scale-sync auth garmin"):
         uploader.upload(SUMMER)
 
     assert len(garmin.uploads) == 1

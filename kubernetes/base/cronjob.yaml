@@ -1,11 +1,11 @@
 # The hourly sync (DESIGN.md §14.2). What a run does is in README.md; the exit codes that mark a
 # Job failed are in DESIGN.md §11.
 #
-# Needs the Secret scale-sync-secrets (external-secret.yaml).
+# Needs the Secret withings-scale-sync-secrets (external-secret.yaml).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: scale-sync
+  name: withings-scale-sync
 spec:
   # Hourly at :17, off the hour to stay clear of other jobs and of Withings' own busy minute.
   schedule: "17 * * * *"
@@ -38,19 +38,19 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: scale-sync
+            - name: withings-scale-sync
               # The tag is a placeholder that cannot be pulled: every deploy pins the image by
               # digest (kubernetes/deploy.sh).
               image: quay.io/tvattima/withings-garmin-sync:set-by-deploy
               args: ["run"]
               envFrom:
                 - configMapRef:
-                    name: scale-sync-config
+                    name: withings-scale-sync-config
                 - secretRef:
-                    name: scale-sync-secrets
+                    name: withings-scale-sync-secrets
                 # Only exists if optional/healthcheck-external-secret.yaml was applied.
                 - secretRef:
-                    name: scale-sync-healthcheck
+                    name: withings-scale-sync-healthcheck
                     optional: true
               securityContext:
                 allowPrivilegeEscalation: false
@@ -71,7 +71,7 @@ spec:
           volumes:
             - name: data
               persistentVolumeClaim:
-                claimName: scale-sync-data
+                claimName: withings-scale-sync-data
             - name: tmp
               emptyDir:
                 sizeLimit: 64Mi

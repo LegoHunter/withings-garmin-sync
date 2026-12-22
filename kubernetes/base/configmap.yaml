@@ -3,7 +3,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: scale-sync-config
+  name: withings-scale-sync-config
 data:
   TZ: "America/New_York"
   # Must match the callback URL registered for the Withings application exactly.

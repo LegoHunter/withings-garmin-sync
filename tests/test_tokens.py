@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scale_sync.tokens import (
+from withings_scale_sync.tokens import (
     JsonTokenStore,
     TokenStoreError,
     WithingsTokens,

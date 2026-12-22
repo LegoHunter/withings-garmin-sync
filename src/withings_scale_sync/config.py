@@ -79,7 +79,7 @@ class Settings(BaseSettings):
 
     @property
     def ledger_path(self) -> Path:
-        return self.data_dir / "scale-sync.db"
+        return self.data_dir / "withings-scale-sync.db"
 
     @property
     def lock_path(self) -> Path:

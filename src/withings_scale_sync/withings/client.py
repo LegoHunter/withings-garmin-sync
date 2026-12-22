@@ -14,12 +14,12 @@ from tenacity import (
     wait_exponential,
 )
 
-from scale_sync.withings.errors import (
+from withings_scale_sync.withings.errors import (
     WithingsDataError,
     WithingsUnavailableError,
     parse_envelope,
 )
-from scale_sync.withings.mapping import REQUESTED_MEASURE_TYPES
+from withings_scale_sync.withings.mapping import REQUESTED_MEASURE_TYPES
 
 MEASURE_URL = "https://wbsapi.withings.net/measure"
 CATEGORY_REAL_MEASURES = 1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks a built scale-sync image the way the cluster will run it: as the image's own numeric
+# Checks a built withings-scale-sync image the way the cluster will run it: as the image's own numeric
 # user, with a read-only root filesystem and only /tmp and /data writable.
 #
 #   kubernetes/smoke-test.sh <image> [expected-architecture]
@@ -21,7 +21,7 @@ if [ -n "$expected_arch" ]; then
 fi
 
 version=$(run "$image" --version)
-[[ "$version" == scale-sync\ * ]] || fail "--version printed '$version'"
+[[ "$version" == withings-scale-sync\ * ]] || fail "--version printed '$version'"
 echo "ok   $version"
 
 ids=$(run --entrypoint python "$image" -c 'import os; print(os.getuid(), os.getgid())')
@@ -29,7 +29,7 @@ ids=$(run --entrypoint python "$image" -c 'import os; print(os.getuid(), os.getg
 echo "ok   runs as $ids"
 
 # The Garmin library has compiled dependencies; importing it proves they exist for this platform.
-run --entrypoint python "$image" -c 'import scale_sync.garmin.garminconnect_adapter, zoneinfo; zoneinfo.ZoneInfo("America/New_York")'
+run --entrypoint python "$image" -c 'import withings_scale_sync.garmin.garminconnect_adapter, zoneinfo; zoneinfo.ZoneInfo("America/New_York")'
 echo "ok   Garmin library and time zone data load"
 
 code=0; run "$image" doctor >/dev/null 2>&1 || code=$?
@@ -41,5 +41,5 @@ grep -q 'Data directory:  /data' <<<"$status" || fail "status did not report /da
 echo "ok   status reads /data"
 
 default=$("$tool" image inspect "$image" --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}')
-[ "$default" = '["scale-sync"] ["run"]' ] || fail "entrypoint and command are $default"
-echo "ok   default command is scale-sync run"
+[ "$default" = '["withings-scale-sync"] ["run"]' ] || fail "entrypoint and command are $default"
+echo "ok   default command is withings-scale-sync run"

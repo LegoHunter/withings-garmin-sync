@@ -4,16 +4,16 @@
 #
 # It is a Deployment with no replicas, so it is off until it is needed and always has the same
 # image as the CronJob:
-#   kubectl -n scale-sync scale deployment scale-sync-toolbox --replicas=1
-#   kubectl -n scale-sync exec -it deployment/scale-sync-toolbox -- scale-sync status
-#   kubectl -n scale-sync scale deployment scale-sync-toolbox --replicas=0
+#   kubectl -n withings-scale-sync scale deployment withings-scale-sync-toolbox --replicas=1
+#   kubectl -n withings-scale-sync exec -it deployment/withings-scale-sync-toolbox -- withings-scale-sync status
+#   kubectl -n withings-scale-sync scale deployment withings-scale-sync-toolbox --replicas=0
 #
 # Suspend the CronJob before signing in from here and resume it afterwards (README.md): both
 # write the same token files.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: scale-sync-toolbox
+  name: withings-scale-sync-toolbox
 spec:
   replicas: 0
   # Never two toolboxes at once on the one data volume.
@@ -44,11 +44,11 @@ spec:
           tty: true
           envFrom:
             - configMapRef:
-                name: scale-sync-config
+                name: withings-scale-sync-config
             - secretRef:
-                name: scale-sync-secrets
+                name: withings-scale-sync-secrets
             - secretRef:
-                name: scale-sync-healthcheck
+                name: withings-scale-sync-healthcheck
                 optional: true
           env:
             # Readable lines for a person; the CronJob keeps JSON for the log pipeline.
@@ -73,7 +73,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: scale-sync-data
+            claimName: withings-scale-sync-data
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

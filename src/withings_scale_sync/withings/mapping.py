@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from scale_sync.config import Settings
-from scale_sync.models import SkipReason, WeighIn
-from scale_sync.units import decode_withings_value
-from scale_sync.withings.errors import WithingsDataError
+from withings_scale_sync.config import Settings
+from withings_scale_sync.models import SkipReason, WeighIn
+from withings_scale_sync.units import decode_withings_value
+from withings_scale_sync.withings.errors import WithingsDataError
 
 WEIGHT = 1
 FAT_FREE_MASS = 5

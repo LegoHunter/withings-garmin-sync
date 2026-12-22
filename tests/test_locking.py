@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from scale_sync.locking import LockHeldError, exclusive_lock
+from withings_scale_sync.locking import LockHeldError, exclusive_lock
 
 HOLD_LOCK = """
 import sys
 from pathlib import Path
-from scale_sync.locking import exclusive_lock
+from withings_scale_sync.locking import exclusive_lock
 
 with exclusive_lock(Path(sys.argv[1])):
     print("locked", flush=True)

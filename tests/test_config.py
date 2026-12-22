@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from scale_sync.config import ConfigError, load_settings
+from withings_scale_sync.config import ConfigError, load_settings
 
 CLIENT_SECRET = "s3cr3t-client-value"
 
@@ -53,7 +53,7 @@ def test_values_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
     assert settings.sync_manual_entries is False
     assert settings.log_level == "DEBUG"
     assert settings.log_format == "text"
-    assert settings.ledger_path == Path("/tmp/scale/scale-sync.db")  # noqa: S108
+    assert settings.ledger_path == Path("/tmp/scale/withings-scale-sync.db")  # noqa: S108
     assert settings.lock_path == Path("/tmp/scale/.lock")  # noqa: S108
     assert settings.withings_tokens_path == Path("/tmp/scale/withings/tokens.json")  # noqa: S108
     assert settings.garmin_dir == Path("/tmp/scale/garmin")  # noqa: S108

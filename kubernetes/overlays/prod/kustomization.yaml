@@ -1,4 +1,4 @@
-# The one environment scale-sync has: the owner's real Withings and Garmin accounts. It is named
+# The one environment withings-scale-sync has: the owner's real Withings and Garmin accounts. It is named
 # prod, as in the LCMS service repositories, so the layout is the one the cluster's tooling expects.
 #
 # Do not apply this directory directly: its image is a placeholder. Use kubernetes/deploy.sh,
@@ -6,7 +6,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-namespace: scale-sync
+namespace: withings-scale-sync
 
 labels:
   - pairs:

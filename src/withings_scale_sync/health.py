@@ -25,7 +25,8 @@ def ping(url: str, exit_code: int, *, http: httpx.Client | None = None) -> bool:
                     response = client.get(url)
                 else:
                     response = client.post(
-                        f"{url.rstrip('/')}/fail", content=f"scale-sync exit code {exit_code}"
+                        f"{url.rstrip('/')}/fail",
+                        content=f"withings-scale-sync exit code {exit_code}",
                     )
             except httpx.HTTPError as exc:
                 problem: dict[str, object] = {"error_class": type(exc).__name__}

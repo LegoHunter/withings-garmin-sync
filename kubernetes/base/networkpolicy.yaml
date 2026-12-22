@@ -6,7 +6,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: scale-sync
+  name: withings-scale-sync
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]

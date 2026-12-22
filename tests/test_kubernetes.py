@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scale_sync.config import load_settings
+from withings_scale_sync.config import load_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT / "kubernetes" / "base"
@@ -74,24 +74,26 @@ def test_external_secret_produces_the_variables_the_service_requires() -> None:
         "name": "infisical-global-cluster-secret-store",
         "kind": "ClusterSecretStore",
     }
-    assert spec["target"]["name"] == "scale-sync-secrets"
+    assert spec["target"]["name"] == "withings-scale-sync-secrets"
     assert spec["target"]["deletionPolicy"] == "Retain"
     assert {entry["secretKey"] for entry in spec["data"]} == {
         "WITHINGS_CLIENT_ID",
         "WITHINGS_CLIENT_SECRET",
     }
+    assert {entry["remoteRef"]["key"] for entry in spec["data"]} == {"withings-scale-sync"}
     # Never a *.yml secret: those are copied into every application pod of an environment.
     assert all(not entry["remoteRef"]["key"].endswith(".yml") for entry in spec["data"])
 
 
 def test_healthcheck_secret_is_optional_everywhere() -> None:
     external = load(ROOT / "kubernetes" / "optional" / "healthcheck-external-secret.yaml")
-    assert external["spec"]["target"]["name"] == "scale-sync-healthcheck"
+    assert external["spec"]["target"]["name"] == "withings-scale-sync-healthcheck"
     assert [entry["secretKey"] for entry in external["spec"]["data"]] == ["HEALTHCHECK_URL"]
+    assert external["spec"]["data"][0]["remoteRef"]["key"] == "withings-scale-sync"
     for pod in (SYNC_POD, TOOLBOX_POD):
         refs = [ref["secretRef"] for ref in pod["containers"][0]["envFrom"] if "secretRef" in ref]
-        assert {"name": "scale-sync-secrets"} in refs
-        assert {"name": "scale-sync-healthcheck", "optional": True} in refs
+        assert {"name": "withings-scale-sync-secrets"} in refs
+        assert {"name": "withings-scale-sync-healthcheck", "optional": True} in refs
 
 
 def test_cronjob_runs_hourly_without_overlap_or_retry() -> None:
@@ -140,7 +142,7 @@ def test_pod_mounts_the_data_volume_and_a_writable_tmp(pod: dict[str, Any]) -> N
     mounts = {mount["name"]: mount["mountPath"] for mount in container["volumeMounts"]}
     assert mounts == {"data": "/data", "tmp": "/tmp"}  # noqa: S108
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
-    assert volumes["data"]["persistentVolumeClaim"] == {"claimName": "scale-sync-data"}
+    assert volumes["data"]["persistentVolumeClaim"] == {"claimName": "withings-scale-sync-data"}
     assert "emptyDir" in volumes["tmp"]
 
 
@@ -166,17 +168,17 @@ def test_deploy_script_pins_that_image_by_digest() -> None:
 
 def test_pvc_is_the_claim_the_pods_mount() -> None:
     claim = load(BASE / "pvc.yaml")
-    assert claim["metadata"]["name"] == "scale-sync-data"
+    assert claim["metadata"]["name"] == "withings-scale-sync-data"
     assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
     assert claim["spec"]["storageClassName"] == "local-path"
 
 
 def test_namespace_enforces_restricted_pod_security() -> None:
     namespace = load(BASE / "namespace.yaml")
-    assert namespace["metadata"]["name"] == "scale-sync"
+    assert namespace["metadata"]["name"] == "withings-scale-sync"
     assert namespace["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] == "restricted"
     overlay = load(ROOT / "kubernetes" / "overlays" / "prod" / "kustomization.yaml")
-    assert overlay["namespace"] == "scale-sync"
+    assert overlay["namespace"] == "withings-scale-sync"
 
 
 def test_network_policy_allows_only_dns_and_https_out() -> None:
@@ -193,8 +195,8 @@ def test_alert_rules_name_the_cronjob() -> None:
     rules_file = ROOT / "kubernetes" / "monitoring" / "prometheus-rules.yaml"
     (group,) = yaml.safe_load(rules_file.read_text(encoding="utf-8"))
     assert [rule["alert"] for rule in group["rules"]] == [
-        "ScaleSyncNotSucceeding",
-        "ScaleSyncNeverSucceeded",
+        "WithingsScaleSyncNotSucceeding",
+        "WithingsScaleSyncNeverSucceeded",
     ]
     for rule in group["rules"]:
-        assert 'namespace="scale-sync", cronjob="scale-sync"' in rule["expr"]
+        assert 'namespace="withings-scale-sync", cronjob="withings-scale-sync"' in rule["expr"]

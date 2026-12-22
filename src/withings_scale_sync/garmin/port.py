@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
-from scale_sync.models import ExistingWeighIn, WeighIn
+from withings_scale_sync.models import ExistingWeighIn, WeighIn
 
 #: Minimum seconds between uploads: routine runs, and the gentler pace used for backfill.
 NORMAL_INTERVAL_SECONDS = 1.0
@@ -20,7 +20,10 @@ class GarminError(Exception):
 
 
 class GarminAuthError(GarminError):
-    """The stored Garmin session cannot be used. Run ``scale-sync auth garmin`` (exit code 21)."""
+    """The stored Garmin session cannot be used (exit code 21).
+
+    Fixed by ``withings-scale-sync auth garmin``.
+    """
 
 
 class GarminConsentError(GarminAuthError):

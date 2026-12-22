@@ -18,7 +18,7 @@ def test_image_runs_as_the_numeric_unprivileged_user() -> None:
 
 
 def test_image_default_command_is_the_sync_run() -> None:
-    assert instructions("ENTRYPOINT") == ['["scale-sync"]']
+    assert instructions("ENTRYPOINT") == ['["withings-scale-sync"]']
     assert instructions("CMD") == ['["run"]']
 
 
@@ -45,7 +45,7 @@ def test_image_carries_the_labels_the_runbook_refers_to() -> None:
     for label in (
         "org.opencontainers.image.revision",
         "org.opencontainers.image.version",
-        "io.legohunter.scale-sync.garminconnect-version",
+        "io.legohunter.withings-scale-sync.garminconnect-version",
     ):
         assert label in CONTAINERFILE
 

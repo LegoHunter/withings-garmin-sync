@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies scale-sync to the cluster with the image pinned by digest, the way the LCMS pipeline
+# Applies withings-scale-sync to the cluster with the image pinned by digest, the way the LCMS pipeline
 # deploys its services: a throwaway kustomization over overlays/prod that adds the digest.
 #
 #   kubernetes/deploy.sh sha256:<digest>            apply
@@ -49,7 +49,7 @@ case "$mode" in
   apply)
     echo "Context: ${KUBECTL_CONTEXT:-$(kubectl config current-context)}" >&2
     "${kubectl[@]}" apply -k "$here/.deploy"
-    echo "Applied $image@$digest to namespace scale-sync." >&2
+    echo "Applied $image@$digest to namespace withings-scale-sync." >&2
     ;;
   *)
     echo "unknown option '$mode' (expected --diff or --render)" >&2

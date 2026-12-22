@@ -20,7 +20,7 @@ class WithingsError(Exception):
 
 
 class WithingsAuthError(WithingsError):
-    """Withings must be re-authorized with ``scale-sync auth withings`` (exit code 20)."""
+    """Withings must be re-authorized with ``withings-scale-sync auth withings`` (exit code 20)."""
 
 
 class TokenPersistError(WithingsAuthError):

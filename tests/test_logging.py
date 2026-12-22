@@ -8,6 +8,7 @@ import pytest
 
 from scale_sync.logging_setup import (
     REDACTED,
+    add_secret_values,
     configure_logging,
     fingerprint,
     is_secret_field,
@@ -201,3 +202,23 @@ def test_fingerprint_is_first_six_hex_chars_of_sha256() -> None:
 def test_run_ids_are_unique() -> None:
     assert new_run_id() != new_run_id()
     assert len(new_run_id()) == 12
+
+
+def test_secrets_learned_later_are_scrubbed() -> None:
+    stream = capture(secret_values=[CLIENT_SECRET])
+
+    add_secret_values(["typed-password-value"])
+    log.warning("login failed for typed-password-value and %s", CLIENT_SECRET)
+
+    output = stream.getvalue()
+    assert "typed-password-value" not in output
+    assert CLIENT_SECRET not in output
+
+
+def test_http_library_request_logging_is_quiet() -> None:
+    stream = capture()
+
+    logging.getLogger("httpx").info("HTTP Request: POST https://example.invalid/secret-path")
+    logging.getLogger("httpx").warning("something worth knowing")
+
+    assert [event["event"] for event in events(stream)] == ["something worth knowing"]

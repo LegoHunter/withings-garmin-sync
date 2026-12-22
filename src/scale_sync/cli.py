@@ -1,20 +1,26 @@
 """Command-line entry point. More subcommands are added in later milestones."""
 
+import getpass
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from scale_sync import __version__
 from scale_sync.config import ConfigError, Settings, load_settings
 from scale_sync.exit_codes import ExitCode
+from scale_sync.garmin.port import GarminAuthError, GarminError
 from scale_sync.locking import LockHeldError, exclusive_lock
-from scale_sync.logging_setup import configure_logging, new_run_id
+from scale_sync.logging_setup import add_secret_values, configure_logging, new_run_id
 from scale_sync.tokens import WithingsTokenStore
 from scale_sync.withings.auth import WithingsAuth, new_state, parse_redirect
 from scale_sync.withings.client import new_http_client
 from scale_sync.withings.errors import WithingsApiError, WithingsAuthError
+
+if TYPE_CHECKING:
+    from scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
 
 app = typer.Typer(
     name="scale-sync",
@@ -44,6 +50,11 @@ def main(
 ) -> None:
     """Sync Withings scale weigh-ins to Garmin Connect."""
 
+
+LOCK_HELD_MESSAGE = (
+    "Another scale-sync process is using the data directory. "
+    "Suspend the CronJob and wait for any running job to finish, then try again."
+)
 
 auth_app = typer.Typer(help="Interactive sign-in to Withings and Garmin.", no_args_is_help=True)
 app.add_typer(auth_app, name="auth")
@@ -95,11 +106,7 @@ def auth_withings() -> None:
             code = parse_redirect(pasted, state)
             tokens = auth.exchange_code(code, datetime.now(UTC))
     except LockHeldError:
-        raise _fail(
-            "Another scale-sync process is using the data directory. "
-            "Suspend the CronJob and wait for any running job to finish, then try again.",
-            ExitCode.UNEXPECTED_ERROR,
-        ) from None
+        raise _fail(LOCK_HELD_MESSAGE, ExitCode.UNEXPECTED_ERROR) from None
     except WithingsAuthError as exc:
         raise _fail(
             f"Withings authorization failed: {exc}", ExitCode.WITHINGS_REAUTH_REQUIRED
@@ -113,3 +120,74 @@ def auth_withings() -> None:
         f"The access token is valid until {local_expiry:%Y-%m-%d %H:%M %Z} "
         "and is renewed automatically on each run."
     )
+
+
+def _garmin_uploader(
+    settings: Settings,
+    *,
+    prompt_credentials: Callable[[], tuple[str, str]] | None = None,
+    prompt_mfa: Callable[[], str] | None = None,
+) -> "GarminConnectUploader":
+    # Imported here so that only commands that talk to Garmin load the Garmin library.
+    from scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
+
+    email, password = settings.garmin_email, settings.garmin_password
+    return GarminConnectUploader(
+        settings.garmin_dir,
+        settings.zone,
+        include_body_composition=settings.sync_body_composition,
+        height_m=settings.height_m,
+        email=None if email is None else email.get_secret_value(),
+        password=None if password is None else password.get_secret_value(),
+        prompt_credentials=prompt_credentials,
+        prompt_mfa=prompt_mfa,
+    )
+
+
+def _prompt_garmin_credentials() -> tuple[str, str]:
+    email = typer.prompt("Garmin email").strip()
+    password = getpass.getpass("Garmin password (not shown, not stored): ")
+    add_secret_values([password])
+    return email, password
+
+
+def _prompt_garmin_mfa() -> str:
+    code = str(typer.prompt("Garmin verification code")).strip()
+    add_secret_values([code])
+    return code
+
+
+@auth_app.command("garmin")
+def auth_garmin() -> None:
+    """Sign in to Garmin Connect (run once, and again after exit code 21)."""
+    settings = _start()
+    try:
+        with exclusive_lock(settings.lock_path):
+            uploader = _garmin_uploader(
+                settings,
+                prompt_credentials=_prompt_garmin_credentials,
+                prompt_mfa=_prompt_garmin_mfa,
+            )
+            uploader.login_interactive()
+            typer.echo(f"\nGarmin is signed in. Session saved to {uploader.token_path}.")
+            if not uploader.has_upload_consent():
+                typer.echo(
+                    "\nGarmin will refuse uploaded weigh-ins until this account grants "
+                    '"upload consent"\n(permission for Garmin to store and process uploaded '
+                    "data). Once granted it cannot be\nwithdrawn without deleting the "
+                    "account's data in Garmin Connect."
+                )
+                if typer.confirm("Grant upload consent now?", default=False):
+                    uploader.grant_upload_consent()
+                    typer.echo("Upload consent granted.")
+                else:
+                    typer.echo(
+                        "Not granted. Uploads will fail until you agree to it in Garmin "
+                        "Connect or run this command again."
+                    )
+    except LockHeldError:
+        raise _fail(LOCK_HELD_MESSAGE, ExitCode.UNEXPECTED_ERROR) from None
+    except GarminAuthError as exc:
+        raise _fail(f"Garmin sign-in failed: {exc}", ExitCode.GARMIN_REAUTH_REQUIRED) from None
+    except GarminError as exc:
+        raise _fail(f"Garmin is unavailable: {exc}", ExitCode.GARMIN_UNAVAILABLE) from None

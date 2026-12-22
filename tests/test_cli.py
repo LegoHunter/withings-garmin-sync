@@ -1,10 +1,12 @@
 import json
+from collections.abc import Iterator
 from importlib.metadata import version
 from pathlib import Path
 
 import httpx
 import pytest
 import respx
+from garminconnect import GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
 from typer.testing import CliRunner
 
 from scale_sync import __version__
@@ -12,6 +14,7 @@ from scale_sync.cli import app
 from scale_sync.locking import exclusive_lock
 from scale_sync.withings.auth import TOKEN_URL
 
+from .garmin_stub import StubGarmin
 from .helpers import fixture, form
 
 runner = CliRunner()
@@ -119,3 +122,70 @@ def test_invalid_configuration_exits_2_and_names_the_variable() -> None:
 
     assert result.exit_code == 2
     assert "WITHINGS_CLIENT_ID" in result.output
+
+
+# --- auth garmin ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def garmin(configured: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    StubGarmin.reset()
+    monkeypatch.setattr("scale_sync.garmin.garminconnect_adapter.Garmin", StubGarmin)
+    monkeypatch.setattr("scale_sync.cli.getpass.getpass", lambda prompt="": "hunter2-password")
+    yield configured / "garmin"
+    StubGarmin.reset()
+
+
+def test_auth_garmin_signs_in_with_mfa_and_saves_the_session(garmin: Path) -> None:
+    StubGarmin.needs_mfa = True
+
+    result = runner.invoke(app, ["auth", "garmin"], input="me@example.com\n123456\n")
+
+    assert result.exit_code == 0, result.output
+    assert "Garmin is signed in" in result.output
+    assert StubGarmin.instances[-1].mfa_code == "123456"
+    assert "fresh-for-me@example.com" in (garmin / "garmin_tokens.json").read_text()
+    assert "hunter2-password" not in result.output
+    assert "hunter2-password" not in (garmin / "garmin_tokens.json").read_text()
+
+
+def test_auth_garmin_offers_to_grant_upload_consent(garmin: Path) -> None:
+    StubGarmin.consent = False
+
+    declined = runner.invoke(app, ["auth", "garmin"], input="me@example.com\nn\n")
+    assert declined.exit_code == 0, declined.output
+    assert "upload consent" in declined.output
+    assert "Not granted" in declined.output
+    assert StubGarmin.consent is False
+
+    granted = runner.invoke(app, ["auth", "garmin"], input="me@example.com\ny\n")
+    assert granted.exit_code == 0, granted.output
+    assert "Upload consent granted" in granted.output
+    assert StubGarmin.consent is True
+
+
+def test_auth_garmin_wrong_password_exits_21(garmin: Path) -> None:
+    StubGarmin.credential_error = GarminConnectAuthenticationError("401 Unauthorized")
+
+    result = runner.invoke(app, ["auth", "garmin"], input="me@example.com\n")
+
+    assert result.exit_code == 21
+    assert "Garmin sign-in failed" in result.output
+    assert not (garmin / "garmin_tokens.json").exists()
+
+
+def test_auth_garmin_when_garmin_is_down_exits_31(garmin: Path) -> None:
+    StubGarmin.credential_error = GarminConnectTooManyRequestsError("Too many login attempts")
+
+    result = runner.invoke(app, ["auth", "garmin"], input="me@example.com\n")
+
+    assert result.exit_code == 31
+
+
+def test_auth_garmin_refuses_to_run_while_the_data_directory_is_locked(garmin: Path) -> None:
+    with exclusive_lock(garmin.parent / ".lock"):
+        result = runner.invoke(app, ["auth", "garmin"], input="me@example.com\n")
+
+    assert result.exit_code == 1
+    assert "Suspend the CronJob" in result.output
+    assert StubGarmin.instances == []

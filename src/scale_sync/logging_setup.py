@@ -58,6 +58,12 @@ class RedactionFilter(logging.Filter):
             reverse=True,
         )
 
+    def add(self, secret_values: Iterable[str]) -> None:
+        merged = {*self._secrets, *secret_values}
+        self._secrets = sorted(
+            (value for value in merged if len(value) >= _MIN_SECRET_LENGTH), key=len, reverse=True
+        )
+
     def scrub(self, text: str) -> str:
         for secret in self._secrets:
             text = text.replace(secret, REDACTED)
@@ -159,3 +165,15 @@ def configure_logging(
         root.removeHandler(existing)
     root.addHandler(handler)
     root.setLevel(level)
+    # These log every request URL at INFO. Our own events say what matters.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(max(logging.WARNING, root.level))
+
+
+def add_secret_values(secret_values: Iterable[str]) -> None:
+    """Register secrets learned after start-up (for example a typed password) for scrubbing."""
+    values = list(secret_values)
+    for handler in logging.getLogger().handlers:
+        for log_filter in handler.filters:
+            if isinstance(log_filter, RedactionFilter):
+                log_filter.add(values)

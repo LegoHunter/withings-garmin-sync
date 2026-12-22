@@ -61,6 +61,41 @@ Not yet verified against a live account: the exact status Withings returns for a
 authorization code or a revoked refresh token, and whether guest weigh-ins are excluded under
 `category=1` (§6.1). The first real `auth withings` and `backfill --dry-run` will show both.
 
+### Garmin
+
+Checked by reading the installed `garminconnect` 0.3.22 source, December 2026. Nothing here
+has been run against a live Garmin account yet.
+
+- **The upload call matches the design.** `Garmin.add_body_composition(timestamp, weight,
+  percent_fat, percent_hydration, visceral_fat_mass, bone_mass, muscle_mass, basal_met,
+  active_met, physique_rating, metabolic_age, visceral_fat_rating, bmi)` exists with that
+  signature. It builds a FIT weight file and uploads it, so no FIT fallback is needed.
+- **Garmin requires "upload consent".** Garmin refuses uploaded files (HTTP 412) until the
+  account has agreed to let Garmin store and process uploaded data. This is not in the design.
+  `auth garmin` checks for it and offers to grant it; once granted it cannot be withdrawn
+  without deleting the account's data in Garmin Connect, so it asks first. A run that hits a
+  missing consent stops with exit 21 and a message saying what to do.
+- **The timestamp is sent with its UTC offset** (for example `2026-07-01T07:30:00-04:00`),
+  computed from `TZ`. The library treats a timestamp without an offset as being in the Garmin
+  profile's time zone, which need not match `TZ`, so the offset is always included.
+- **The upload call does no error handling or retrying of its own**, unlike the library's read
+  calls. The adapter maps 401/403 to "re-auth required", retries 429 up to three times (5 s
+  then 15 s), and treats network errors and 5xx as "Garmin unavailable".
+- **Session storage.** The library keeps its tokens in `/data/garmin/garmin_tokens.json`
+  (mode 0600), refreshes the access token itself and writes rotated tokens back to that file.
+  A new sign-in keeps the previous file as `garmin_tokens.json.prev`.
+- **Token expiry.** Only the access token's expiry is readable (from the token itself). The
+  library does not expose how long the refresh token lasts, so the date by which a new
+  sign-in will be needed is unknown.
+- **Existing weigh-ins** come from `Garmin.get_daily_weigh_ins(date)`. The adapter expects
+  each entry to carry `weight` in grams and `timestampGMT` in epoch milliseconds, and fails
+  loudly if an entry has a weight but no usable timestamp. The library does not document this
+  shape; it is from knowledge of the Garmin weight service and must be confirmed on the first
+  real run.
+- **`visceral_fat_rating` is a whole number** in Garmin's FIT format, so the Withings visceral
+  fat index is rounded. Weight is stored to 0.01 kg.
+- **BMI is sent whenever `HEIGHT_M` is set**, including when `SYNC_BODY_COMPOSITION=false`.
+
 ### Configuration and storage
 
 - `FAT_MIN_PCT` and `FAT_MAX_PCT` (defaults 2 and 70) are added. §6.1 asks for the body-fat

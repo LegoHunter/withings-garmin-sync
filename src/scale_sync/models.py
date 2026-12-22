@@ -1,7 +1,7 @@
 """Domain objects shared by the Withings, Garmin and ledger code."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
@@ -65,3 +65,30 @@ class WeighIn:
 
     def local_time(self, tz: ZoneInfo) -> datetime:
         return self.measured_at.astimezone(tz)
+
+
+@dataclass(frozen=True, slots=True)
+class ExistingWeighIn:
+    """A weigh-in already present in Garmin Connect, used for duplicate protection."""
+
+    measured_at: datetime
+    weight_kg: float
+
+    def __post_init__(self) -> None:
+        if self.measured_at.tzinfo is None or self.measured_at.utcoffset() is None:
+            raise ValueError("measured_at must be timezone-aware")
+        object.__setattr__(self, "measured_at", self.measured_at.astimezone(UTC))
+
+    def matches(
+        self,
+        weigh_in: WeighIn,
+        *,
+        time_tolerance: timedelta = timedelta(minutes=2),
+        weight_tolerance_kg: float = 0.05,
+    ) -> bool:
+        """True if this is the same weigh-in: within 2 minutes and 0.05 kg by default."""
+        return (
+            abs(self.measured_at - weigh_in.measured_at) <= time_tolerance
+            # A hair of slack so values exactly at the tolerance survive float rounding.
+            and abs(self.weight_kg - weigh_in.weight_kg) <= weight_tolerance_kg + 1e-9
+        )

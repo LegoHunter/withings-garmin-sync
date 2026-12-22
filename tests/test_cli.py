@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -43,8 +44,10 @@ def test_version_flag_prints_version_and_exits_zero() -> None:
 def test_no_arguments_shows_help() -> None:
     result = runner.invoke(app, [])
 
-    assert "Usage" in result.output
-    assert "--version" in result.output
+    # On GitHub Actions the help is styled, which puts escape codes inside the option names.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "Usage" in plain
+    assert "--version" in plain
 
 
 # --- auth withings --------------------------------------------------------------------------

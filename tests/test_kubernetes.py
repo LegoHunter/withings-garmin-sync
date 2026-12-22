@@ -166,6 +166,14 @@ def test_deploy_script_pins_that_image_by_digest() -> None:
     assert ":latest" not in script
 
 
+def test_powershell_deploy_script_matches_the_bash_one() -> None:
+    script = (ROOT / "kubernetes" / "deploy.ps1").read_text(encoding="utf-8")
+    assert f"$image = '{IMAGE}'" in script
+    assert "'^sha256:[0-9a-f]{64}$'" in script
+    assert "../overlays/prod" in script
+    assert ":latest" not in script
+
+
 def test_pvc_is_the_claim_the_pods_mount() -> None:
     claim = load(BASE / "pvc.yaml")
     assert claim["metadata"]["name"] == "withings-scale-sync-data"

@@ -1,0 +1,19 @@
+# Everything withings-scale-sync runs in the cluster. Rendered through overlays/prod; applied by
+# kubernetes/deploy.sh, which pins the image by digest.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: withings-scale-sync
+      app.kubernetes.io/part-of: withings-garmin-sync
+    includeTemplates: true
+
+resources:
+  - namespace.yaml
+  - external-secret.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - cronjob.yaml
+  - toolbox.yaml
+  - networkpolicy.yaml

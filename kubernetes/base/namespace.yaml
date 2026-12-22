@@ -1,0 +1,11 @@
+# The service's own namespace, like the cluster's other scheduled jobs (mysql-backup).
+#
+# Pod Security "restricted": the API server refuses any pod here that could run as root, gain
+# privileges or use host resources. The CronJob and the toolbox both meet it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: withings-scale-sync
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

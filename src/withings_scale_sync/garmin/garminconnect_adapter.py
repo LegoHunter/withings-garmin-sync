@@ -32,7 +32,7 @@ from garminconnect import (
     GarminConnectTooManyRequestsError,
 )
 
-from scale_sync.garmin.port import (
+from withings_scale_sync.garmin.port import (
     NORMAL_INTERVAL_SECONDS,
     GarminApiError,
     GarminAuthError,
@@ -41,16 +41,16 @@ from scale_sync.garmin.port import (
     GarminUnavailableError,
     body_composition,
 )
-from scale_sync.models import ExistingWeighIn, WeighIn
+from withings_scale_sync.models import ExistingWeighIn, WeighIn
 
 TOKEN_FILE_NAME = "garmin_tokens.json"  # noqa: S105 - a file name chosen by the library
 MAX_RATE_LIMIT_ATTEMPTS = 3
 RATE_LIMIT_BACKOFF_SECONDS = (5.0, 15.0)
 
-REAUTH_HINT = "Run `scale-sync auth garmin`."
+REAUTH_HINT = "Run `withings-scale-sync auth garmin`."
 CONSENT_HINT = (
     "The Garmin account has not granted upload consent, so Garmin refuses uploaded data. "
-    "Run `scale-sync auth garmin` to grant it, or agree to it in Garmin Connect."
+    "Run `withings-scale-sync auth garmin` to grant it, or agree to it in Garmin Connect."
 )
 
 log = logging.getLogger(__name__)

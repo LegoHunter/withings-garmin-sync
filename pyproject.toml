@@ -1,5 +1,5 @@
 [project]
-name = "scale-sync"
+name = "withings-scale-sync"
 version = "0.1.0"
 description = "Sync Withings scale weigh-ins to Garmin Connect"
 readme = "README.md"
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-scale-sync = "scale_sync.cli:app"
+withings-scale-sync = "withings_scale_sync.cli:app"
 
 [dependency-groups]
 dev = [
@@ -22,6 +22,7 @@ dev = [
     "mypy>=1.13",
     "pytest>=8.3",
     "pytest-cov>=6.0",
+    "pyyaml>=6.0",
     "respx>=0.22",
     "ruff>=0.8",
 ]
@@ -31,7 +32,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/scale_sync"]
+packages = ["src/withings_scale_sync"]
 
 [tool.ruff]
 line-length = 100
@@ -57,7 +58,7 @@ addopts = "-ra --strict-markers --strict-config"
 xfail_strict = true
 
 [tool.coverage.run]
-source = ["scale_sync"]
+source = ["withings_scale_sync"]
 branch = true
 omit = ["*/garmin/garminconnect_adapter.py"]
 

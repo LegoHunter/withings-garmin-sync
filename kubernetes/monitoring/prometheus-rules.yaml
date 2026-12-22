@@ -1,0 +1,39 @@
+# Alert rules for withings-scale-sync, in the form of the rule groups in
+# lego-server-configuration/prometheus/prometheus-alerting-values.yaml. They are NOT applied from
+# this repository: copy the group into that file and run its helm upgrade (the README there).
+# Alertmanager then sends them through Pushover like the cluster's other alerts.
+#
+# They use kube-state-metrics, so the service needs no metrics of its own. Not yet checked
+# against the live Prometheus: confirm both metric names exist there before relying on them.
+- name: withings-scale-sync
+  rules:
+    # The sync runs hourly. No successful run for three hours means three runs in a row failed,
+    # were skipped, or the CronJob was left suspended after a sign-in. Every failure exits
+    # non-zero (DESIGN.md §11), so this covers all of them, including an expired sign-in.
+    - alert: WithingsScaleSyncNotSucceeding
+      expr: >-
+        time() - kube_cronjob_status_last_successful_time{namespace="withings-scale-sync", cronjob="withings-scale-sync"} > 3 * 3600
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: withings-scale-sync has not completed a sync for over 3 hours
+        description: >-
+          New weigh-ins are not reaching Garmin Connect. Read the last job's log:
+          kubectl -n withings-scale-sync logs job/<latest>. Exit code 20 or 21 means a sign-in must be
+          renewed. Runbook: withings-garmin-sync/README.md
+
+    # The rule above cannot fire for a CronJob that has never succeeded: it has no such metric.
+    - alert: WithingsScaleSyncNeverSucceeded
+      expr: >-
+        kube_cronjob_info{namespace="withings-scale-sync", cronjob="withings-scale-sync"}
+        unless on (namespace, cronjob)
+        kube_cronjob_status_last_successful_time{namespace="withings-scale-sync", cronjob="withings-scale-sync"}
+      for: 3h
+      labels:
+        severity: warning
+      annotations:
+        summary: withings-scale-sync has never completed a sync
+        description: >-
+          The CronJob withings-scale-sync/withings-scale-sync exists but has no successful run. Finish the first
+          deployment. Runbook: withings-garmin-sync/README.md

@@ -9,19 +9,19 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Protocol
 
-from scale_sync.config import Settings
-from scale_sync.exit_codes import ExitCode
-from scale_sync.garmin.port import (
+from withings_scale_sync.config import Settings
+from withings_scale_sync.exit_codes import ExitCode
+from withings_scale_sync.garmin.port import (
     GarminApiError,
     GarminAuthError,
     GarminUnavailableError,
     GarminUploader,
     body_composition,
 )
-from scale_sync.ledger import Ledger
-from scale_sync.models import ExistingWeighIn, SkipReason, SyncStatus, WeighIn
-from scale_sync.units import format_weight, kg_to_lb
-from scale_sync.withings.mapping import map_groups, skip_reason
+from withings_scale_sync.ledger import Ledger
+from withings_scale_sync.models import ExistingWeighIn, SkipReason, SyncStatus, WeighIn
+from withings_scale_sync.units import format_weight, kg_to_lb
+from withings_scale_sync.withings.mapping import map_groups, skip_reason
 
 STALE_AFTER = timedelta(hours=48)
 #: Give up on a run after this many Garmin outages in a row; the next run tries again.

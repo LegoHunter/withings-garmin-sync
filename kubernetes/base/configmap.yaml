@@ -1,0 +1,15 @@
+# Non-secret settings (DESIGN.md §9). Every key is an environment variable the service reads;
+# tests/test_kubernetes.py loads this file through the service's own validation.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: withings-scale-sync-config
+data:
+  TZ: "America/New_York"
+  # Must match the callback URL registered for the Withings application exactly.
+  WITHINGS_REDIRECT_URI: "http://localhost:8765/callback"
+  # Earliest day fetched by the first run on an empty data volume. Later runs follow the cursor.
+  SYNC_START_DATE: "2026-06-22"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  # HEIGHT_M: "1.78"   # set to send BMI; without it Garmin works BMI out from its own profile

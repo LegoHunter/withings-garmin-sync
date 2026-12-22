@@ -7,18 +7,18 @@ from zoneinfo import ZoneInfo
 import pytest
 from freezegun import freeze_time
 
-from scale_sync.config import Settings
-from scale_sync.exit_codes import ExitCode
-from scale_sync.garmin.fake import FakeGarminUploader
-from scale_sync.garmin.port import (
+from withings_scale_sync.config import Settings
+from withings_scale_sync.exit_codes import ExitCode
+from withings_scale_sync.garmin.fake import FakeGarminUploader
+from withings_scale_sync.garmin.port import (
     GarminApiError,
     GarminAuthError,
     GarminConsentError,
     GarminUnavailableError,
 )
-from scale_sync.ledger import Ledger
-from scale_sync.models import ExistingWeighIn, SyncStatus
-from scale_sync.sync import SyncResult, fetch_window, run_sync
+from withings_scale_sync.ledger import Ledger
+from withings_scale_sync.models import ExistingWeighIn, SyncStatus
+from withings_scale_sync.sync import SyncResult, fetch_window, run_sync
 
 NEW_YORK = ZoneInfo("America/New_York")
 NOW = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
@@ -84,7 +84,7 @@ class FakeWithings:
 
 @pytest.fixture
 def ledger(tmp_path: Path) -> Iterator[Ledger]:
-    with Ledger(tmp_path / "scale-sync.db") as opened:
+    with Ledger(tmp_path / "withings-scale-sync.db") as opened:
         yield opened
 
 

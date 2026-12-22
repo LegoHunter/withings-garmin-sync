@@ -3,7 +3,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from scale_sync.config import Settings
+from withings_scale_sync.config import Settings
 
 
 @pytest.fixture(autouse=True)

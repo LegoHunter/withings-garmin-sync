@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from scale_sync.units import decode_withings_value, format_weight, kg_to_lb, lb_to_kg
+from withings_scale_sync.units import decode_withings_value, format_weight, kg_to_lb, lb_to_kg
 
 
 @pytest.mark.parametrize(

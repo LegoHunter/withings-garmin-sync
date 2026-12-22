@@ -15,14 +15,14 @@ from freezegun import freeze_time
 from garminconnect import GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
 from typer.testing import CliRunner
 
-from scale_sync import __version__, cli
-from scale_sync.cli import app
-from scale_sync.ledger import Ledger
-from scale_sync.locking import exclusive_lock
-from scale_sync.models import SyncStatus, WeighIn
-from scale_sync.tokens import WithingsTokens, WithingsTokenStore
-from scale_sync.withings.auth import TOKEN_URL
-from scale_sync.withings.client import MEASURE_URL, WithingsClient
+from withings_scale_sync import __version__, cli
+from withings_scale_sync.cli import app
+from withings_scale_sync.ledger import Ledger
+from withings_scale_sync.locking import exclusive_lock
+from withings_scale_sync.models import SyncStatus, WeighIn
+from withings_scale_sync.tokens import WithingsTokens, WithingsTokenStore
+from withings_scale_sync.withings.auth import TOKEN_URL
+from withings_scale_sync.withings.client import MEASURE_URL, WithingsClient
 
 from .garmin_stub import StubGarmin, http_error, write_tokens
 from .helpers import fixture, form
@@ -31,14 +31,14 @@ runner = CliRunner()
 
 
 def test_version_matches_package_metadata() -> None:
-    assert __version__ == version("scale-sync")
+    assert __version__ == version("withings-scale-sync")
 
 
 def test_version_flag_prints_version_and_exits_zero() -> None:
     result = runner.invoke(app, ["--version"])
 
     assert result.exit_code == 0
-    assert result.output.strip() == f"scale-sync {__version__}"
+    assert result.output.strip() == f"withings-scale-sync {__version__}"
 
 
 def test_no_arguments_shows_help() -> None:
@@ -61,7 +61,7 @@ def configured(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("WITHINGS_CLIENT_SECRET", "client-secret-value")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LOG_FORMAT", "text")
-    monkeypatch.setattr("scale_sync.cli.new_state", lambda: "state-1")
+    monkeypatch.setattr("withings_scale_sync.cli.new_state", lambda: "state-1")
     return tmp_path
 
 
@@ -142,8 +142,10 @@ def test_invalid_configuration_exits_2_and_names_the_variable() -> None:
 @pytest.fixture
 def garmin(configured: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     StubGarmin.reset()
-    monkeypatch.setattr("scale_sync.garmin.garminconnect_adapter.Garmin", StubGarmin)
-    monkeypatch.setattr("scale_sync.cli.getpass.getpass", lambda prompt="": "hunter2-password")
+    monkeypatch.setattr("withings_scale_sync.garmin.garminconnect_adapter.Garmin", StubGarmin)
+    monkeypatch.setattr(
+        "withings_scale_sync.cli.getpass.getpass", lambda prompt="": "hunter2-password"
+    )
     yield configured / "garmin"
     StubGarmin.reset()
 
@@ -288,7 +290,7 @@ def test_run_dry_run_touches_neither_garmin_nor_the_ledger(ready: Path) -> None:
     assert result.output.count("weighin.would_upload") == 4
     assert "75.75kg (167.0lb)" in result.output
     assert "would upload 4" in result.output
-    with Ledger(ready / "scale-sync.db") as ledger:
+    with Ledger(ready / "withings-scale-sync.db") as ledger:
         assert ledger.counts_by_status() == dict.fromkeys(SyncStatus, 0)
         assert ledger.cursor is None
         assert ledger.last_run_at is None
@@ -373,7 +375,7 @@ def test_run_without_withings_tokens_exits_20(ready: Path) -> None:
     result = runner.invoke(app, ["run"])
 
     assert result.exit_code == 20
-    assert "scale-sync auth withings" in result.output
+    assert "withings-scale-sync auth withings" in result.output
 
 
 @freeze_time(FROZEN)
@@ -414,8 +416,8 @@ def test_run_with_an_invalid_garmin_session_exits_21(ready: Path) -> None:
     result = runner.invoke(app, ["run"])
 
     assert result.exit_code == 21
-    assert "scale-sync auth garmin" in result.output
-    with Ledger(ready / "scale-sync.db") as ledger:
+    assert "withings-scale-sync auth garmin" in result.output
+    with Ledger(ready / "withings-scale-sync.db") as ledger:
         assert ledger.counts_by_status()[SyncStatus.SYNCED] == 0
         assert ledger.cursor is None
 
@@ -471,7 +473,7 @@ def test_failed_run_pings_the_fail_address_with_the_exit_code(pings: Any) -> Non
 
     assert result.exit_code == 20
     assert (pings.ok.call_count, pings.fail.call_count) == (0, 1)
-    assert pings.fail.calls.last.request.content == b"scale-sync exit code 20"
+    assert pings.fail.calls.last.request.content == b"withings-scale-sync exit code 20"
 
 
 @freeze_time(FROZEN)
@@ -511,9 +513,11 @@ def test_status_before_anything_has_been_set_up(configured: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "not created yet" in result.output
-    assert "Withings:        not authorized. Run `scale-sync auth withings`." in result.output
-    assert "Garmin:          not signed in. Run `scale-sync auth garmin`." in result.output
-    assert not (configured / "scale-sync.db").exists()
+    assert (
+        "Withings:        not authorized. Run `withings-scale-sync auth withings`." in result.output
+    )
+    assert "Garmin:          not signed in. Run `withings-scale-sync auth garmin`." in result.output
+    assert not (configured / "withings-scale-sync.db").exists()
 
 
 @freeze_time(FROZEN)
@@ -524,7 +528,7 @@ def test_status_after_a_run(ready: Path) -> None:
     result = runner.invoke(app, ["status"])
 
     assert result.exit_code == 0, result.output
-    assert f"scale-sync {__version__}" in result.output
+    assert f"withings-scale-sync {__version__}" in result.output
     assert "Last run:        2026-07-10 08:00 EDT (about a minute ago)" in result.output
     assert "Last success:    2026-07-10 08:00 EDT (about a minute ago)" in result.output
     assert "STALE" not in result.output
@@ -546,7 +550,7 @@ def test_status_lists_failed_weigh_ins_and_flags_a_stale_sync(
 ) -> None:
     monkeypatch.setenv("MAX_ATTEMPTS", "2")
     now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
-    with Ledger(ready / "scale-sync.db") as ledger:
+    with Ledger(ready / "withings-scale-sync.db") as ledger:
         ledger.record_failed(weigh_in(101), "GarminApiError: HTTP 400", now)
         ledger.record_failed(weigh_in(202, 80.0), "GarminApiError: HTTP 400", now)
         ledger.record_failed(weigh_in(202, 80.0), "GarminApiError: still HTTP 400", now)
@@ -562,7 +566,7 @@ def test_status_lists_failed_weigh_ins_and_flags_a_stale_sync(
         "101  2026-07-01 07:30  75.75kg (167.0lb)  (attempt 1 of 2; retried on the next run)"
         in result.output
     )
-    assert "gave up after 2 attempts; `scale-sync retry 202` to try again" in result.output
+    assert "gave up after 2 attempts; `withings-scale-sync retry 202` to try again" in result.output
     assert "GarminApiError: still HTTP 400" in result.output
 
 
@@ -582,7 +586,7 @@ def test_status_with_an_unreadable_withings_token_file(ready: Path) -> None:
 @pytest.fixture
 def two_failed(configured: Path) -> Path:
     now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
-    path = configured / "scale-sync.db"
+    path = configured / "withings-scale-sync.db"
     with Ledger(path) as ledger:
         for grpid in (101, 202):
             ledger.record_failed(weigh_in(grpid), "GarminApiError: HTTP 400", now)
@@ -733,7 +737,7 @@ def test_doctor_without_withings_tokens_still_checks_garmin(healthy: Path) -> No
     assert found["Withings tokens refresh"] == found["Withings API reachable"] == "SKIP"
     assert found["Garmin session resumes"] == found["Garmin weigh-ins readable"] == "PASS"
     assert "1 check(s) failed." in result.output
-    assert "scale-sync auth withings" in result.output
+    assert "withings-scale-sync auth withings" in result.output
 
 
 @freeze_time(FROZEN)
@@ -748,7 +752,7 @@ def test_doctor_reports_a_rejected_refresh_token(
     found = marks(result.output)
     assert (found["Withings tokens present"], found["Withings tokens refresh"]) == ("PASS", "FAIL")
     assert found["Withings API reachable"] == "SKIP"
-    assert "scale-sync auth withings" in result.output
+    assert "withings-scale-sync auth withings" in result.output
 
 
 @freeze_time(FROZEN)
@@ -778,7 +782,7 @@ def test_doctor_reports_an_expired_garmin_session(healthy: Path) -> None:
     assert found["Withings API reachable"] == "PASS"
     assert found["Garmin session resumes"] == "FAIL"
     assert found["Garmin upload consent"] == found["Garmin weigh-ins readable"] == "SKIP"
-    assert "scale-sync auth garmin" in result.output
+    assert "withings-scale-sync auth garmin" in result.output
 
 
 @freeze_time(FROZEN)
@@ -794,9 +798,9 @@ def test_doctor_reports_missing_upload_consent(healthy: Path) -> None:
 
 @freeze_time(FROZEN)
 def test_doctor_reports_a_ledger_from_a_newer_version(healthy: Path) -> None:
-    with Ledger(healthy / "scale-sync.db"):
+    with Ledger(healthy / "withings-scale-sync.db"):
         pass
-    with sqlite3.connect(healthy / "scale-sync.db") as connection:
+    with sqlite3.connect(healthy / "withings-scale-sync.db") as connection:
         connection.execute("UPDATE schema_version SET version = 99")
     connection.close()
 
@@ -830,7 +834,7 @@ def test_doctor_while_another_process_holds_the_lock(
         result = runner.invoke(app, ["doctor"])
 
     assert result.exit_code == 1
-    assert marks(result.output)["No other scale-sync process running"] == "FAIL"
+    assert marks(result.output)["No other withings-scale-sync process running"] == "FAIL"
     # Nothing was refreshed behind the back of the process that holds the lock.
     assert not respx_mock.calls
 
@@ -867,9 +871,9 @@ def test_doctor_reports_garmin_calls_that_fail_after_the_session_resumes(
 
 @freeze_time(FROZEN)
 def test_status_with_a_ledger_from_a_newer_version_exits_1(ready: Path) -> None:
-    with Ledger(ready / "scale-sync.db"):
+    with Ledger(ready / "withings-scale-sync.db"):
         pass
-    with sqlite3.connect(ready / "scale-sync.db") as connection:
+    with sqlite3.connect(ready / "withings-scale-sync.db") as connection:
         connection.execute("UPDATE schema_version SET version = 99")
     connection.close()
 

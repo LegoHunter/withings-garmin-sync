@@ -12,37 +12,37 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from scale_sync import __version__, health
-from scale_sync.config import ConfigError, Settings, load_settings
-from scale_sync.exit_codes import ExitCode
-from scale_sync.garmin.fake import FakeGarminUploader
-from scale_sync.garmin.port import (
+from withings_scale_sync import __version__, health
+from withings_scale_sync.config import ConfigError, Settings, load_settings
+from withings_scale_sync.exit_codes import ExitCode
+from withings_scale_sync.garmin.fake import FakeGarminUploader
+from withings_scale_sync.garmin.port import (
     BACKFILL_INTERVAL_SECONDS,
     NORMAL_INTERVAL_SECONDS,
     GarminAuthError,
     GarminError,
     GarminUploader,
 )
-from scale_sync.ledger import Ledger, LedgerError
-from scale_sync.locking import LockHeldError, exclusive_lock
-from scale_sync.logging_setup import add_secret_values, configure_logging, new_run_id
-from scale_sync.models import SyncStatus
-from scale_sync.sync import STALE_AFTER, SyncResult, run_sync
-from scale_sync.tokens import TokenStoreError, WithingsTokenStore
-from scale_sync.units import format_weight
-from scale_sync.withings.auth import WithingsAuth, new_state, parse_redirect
-from scale_sync.withings.client import WithingsClient, new_http_client
-from scale_sync.withings.errors import WithingsApiError, WithingsAuthError, WithingsError
+from withings_scale_sync.ledger import Ledger, LedgerError
+from withings_scale_sync.locking import LockHeldError, exclusive_lock
+from withings_scale_sync.logging_setup import add_secret_values, configure_logging, new_run_id
+from withings_scale_sync.models import SyncStatus
+from withings_scale_sync.sync import STALE_AFTER, SyncResult, run_sync
+from withings_scale_sync.tokens import TokenStoreError, WithingsTokenStore
+from withings_scale_sync.units import format_weight
+from withings_scale_sync.withings.auth import WithingsAuth, new_state, parse_redirect
+from withings_scale_sync.withings.client import WithingsClient, new_http_client
+from withings_scale_sync.withings.errors import WithingsApiError, WithingsAuthError, WithingsError
 
 if TYPE_CHECKING:
     import httpx
 
-    from scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
+    from withings_scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
 
 log = logging.getLogger(__name__)
 
 app = typer.Typer(
-    name="scale-sync",
+    name="withings-scale-sync",
     help="Sync Withings scale weigh-ins to Garmin Connect.",
     no_args_is_help=True,
     add_completion=False,
@@ -51,7 +51,7 @@ app = typer.Typer(
 
 def _print_version(value: bool) -> None:
     if value:
-        typer.echo(f"scale-sync {__version__}")
+        typer.echo(f"withings-scale-sync {__version__}")
         raise typer.Exit
 
 
@@ -71,7 +71,7 @@ def main(
 
 
 LOCK_HELD_MESSAGE = (
-    "Another scale-sync process is using the data directory. "
+    "Another withings-scale-sync process is using the data directory. "
     "Suspend the CronJob and wait for any running job to finish, then try again."
 )
 
@@ -160,7 +160,7 @@ def _garmin_uploader(
     min_interval: float = NORMAL_INTERVAL_SECONDS,
 ) -> "GarminConnectUploader":
     # Imported here so that only commands that talk to Garmin load the Garmin library.
-    from scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
+    from withings_scale_sync.garmin.garminconnect_adapter import GarminConnectUploader
 
     email, password = settings.garmin_email, settings.garmin_password
     return GarminConnectUploader(
@@ -402,9 +402,9 @@ def _withings_status(settings: Settings, now: datetime) -> str:
     try:
         tokens = WithingsTokenStore(settings.withings_tokens_path).load()
     except TokenStoreError as exc:
-        return f"token file is unreadable ({exc}). Run `scale-sync auth withings`."
+        return f"token file is unreadable ({exc}). Run `withings-scale-sync auth withings`."
     if tokens is None:
-        return "not authorized. Run `scale-sync auth withings`."
+        return "not authorized. Run `withings-scale-sync auth withings`."
     return (
         f"authorized. Access token valid until {_when(tokens.expires_at, settings, now)}; "
         "it is renewed automatically."
@@ -414,7 +414,7 @@ def _withings_status(settings: Settings, now: datetime) -> str:
 def _garmin_status(settings: Settings, now: datetime) -> str:
     uploader = _garmin_uploader(settings)
     if not uploader.token_path.exists():
-        return "not signed in. Run `scale-sync auth garmin`."
+        return "not signed in. Run `withings-scale-sync auth garmin`."
     expires_at = uploader.access_token_expires_at()
     expiry = (
         "Access token expiry is not readable"
@@ -432,7 +432,7 @@ def status() -> None:
     """Show the last run, what has been synced, failed weigh-ins and sign-in state."""
     settings = _start(quiet=True)
     now = datetime.now(UTC)
-    lines = [f"scale-sync {__version__}", f"Data directory:  {settings.data_dir}", ""]
+    lines = [f"withings-scale-sync {__version__}", f"Data directory:  {settings.data_dir}", ""]
     if not settings.ledger_path.exists():
         lines.append("Ledger:          not created yet (no run has happened)")
     else:
@@ -464,7 +464,7 @@ def status() -> None:
                 parked = entry.attempts >= settings.max_attempts
                 state = (
                     f"gave up after {entry.attempts} attempts; "
-                    f"`scale-sync retry {weigh_in.grpid}` to try again"
+                    f"`withings-scale-sync retry {weigh_in.grpid}` to try again"
                     if parked
                     else f"attempt {entry.attempts} of {settings.max_attempts}; "
                     "retried on the next run"
@@ -497,7 +497,7 @@ def retry(
     """Make failed weigh-ins eligible again. They are uploaded by the next run."""
     if (grpid is None) == (not all_failed):
         raise _fail(
-            "Give either one group ID (see `scale-sync status`) or --all-failed.",
+            "Give either one group ID (see `withings-scale-sync status`) or --all-failed.",
             ExitCode.INVALID_CONFIG,
         )
     settings = _start(quiet=True)
@@ -554,7 +554,9 @@ def _check_withings(checks: _Checks, settings: Settings, now: datetime) -> None:
         checks.fail("Withings tokens present", str(exc))
     else:
         if tokens is None:
-            checks.fail("Withings tokens present", "none saved. Run `scale-sync auth withings`.")
+            checks.fail(
+                "Withings tokens present", "none saved. Run `withings-scale-sync auth withings`."
+            )
         else:
             checks.passed("Withings tokens present")
     if tokens is None:
@@ -600,7 +602,7 @@ def _check_garmin(checks: _Checks, settings: Settings, now: datetime) -> None:
         else:
             checks.fail(
                 "Garmin upload consent",
-                "not granted, so uploads will be refused. Run `scale-sync auth garmin`.",
+                "not granted, so uploads will be refused. Run `withings-scale-sync auth garmin`.",
             )
     except GarminError as exc:
         checks.fail("Garmin upload consent", str(exc))
@@ -645,7 +647,7 @@ def doctor() -> None:
             _check_withings(checks, settings, now)
             _check_garmin(checks, settings, now)
     except LockHeldError:
-        checks.fail("No other scale-sync process running", LOCK_HELD_MESSAGE)
+        checks.fail("No other withings-scale-sync process running", LOCK_HELD_MESSAGE)
     _doctor_exit(checks)
 
 

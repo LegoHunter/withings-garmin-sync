@@ -8,17 +8,17 @@ import httpx
 import pytest
 import respx
 
-from scale_sync.logging_setup import configure_logging, fingerprint
-from scale_sync.tokens import WithingsTokens, WithingsTokenStore
-from scale_sync.withings.auth import (
+from withings_scale_sync.logging_setup import configure_logging, fingerprint
+from withings_scale_sync.tokens import WithingsTokens, WithingsTokenStore
+from withings_scale_sync.withings.auth import (
     TOKEN_URL,
     WithingsAuth,
     authorize_url,
     new_state,
     parse_redirect,
 )
-from scale_sync.withings.client import MEASURE_URL
-from scale_sync.withings.errors import (
+from withings_scale_sync.withings.client import MEASURE_URL
+from withings_scale_sync.withings.errors import (
     TokenPersistError,
     WithingsApiError,
     WithingsAuthError,
@@ -248,7 +248,7 @@ def test_rejected_refresh_token_requires_reauth_and_is_not_retried(
     store.save(OLD)
     route = respx_mock.post(TOKEN_URL).respond(json=payload)
 
-    with pytest.raises(WithingsAuthError, match="scale-sync auth withings"):
+    with pytest.raises(WithingsAuthError, match="withings-scale-sync auth withings"):
         auth.ensure_fresh(NOW)
 
     assert route.call_count == 1

@@ -1,0 +1,17 @@
+# The service's state (DESIGN.md §5.5, §5.6): the sync ledger, the rotating Withings tokens and
+# the Garmin session. Small: a few hundred kilobytes after years of weigh-ins.
+#
+# ReadWriteOnce on local-path, so the volume lives on one node and every pod that mounts it is
+# scheduled there. Deleting this claim deletes the data (reclaim policy Delete). That costs a
+# sign-in to both services and nothing else: the next run finds the weigh-ins already in Garmin
+# and records them without uploading them again.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: withings-scale-sync-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 256Mi

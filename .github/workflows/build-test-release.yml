@@ -1,0 +1,227 @@
+name: Build Test Release
+
+# withings-scale-sync's own pipeline (HOMELAB-228). It follows the LCMS service standard
+# (LegoHunter/lego-server-configuration, new-service-repo/README.md) where that applies to a Python
+# CronJob, and does not call the shared k8s-service-pipeline.yml, which builds a Maven jar and
+# rolls out a Deployment behind an IngressRoute.
+#
+#   push to feature/**      tests, then an image tagged with the pushed commit SHA, labelled
+#                           quay.expires-after=26w. For trying a branch's image by hand.
+#   PR into develop         tests only, on the branch merged with the latest develop.
+#   push to develop         tests, then the ONLY image build for that commit: dev-<sha>, no expiry.
+#   push to main            no rebuild (build once, promote by digest). Checks that main is the
+#                           merge of develop and has exactly its code, adds the tags prod-<main sha>
+#                           and vYYYY.MM.DD to the image built for that develop commit, and creates
+#                           the GitHub Release naming the digest to deploy.
+#
+# There is one environment: the service has one Withings account and one Garmin account, so
+# SANDBOX and DEV copies would upload the same weigh-ins twice.
+#
+# Nothing here deploys. The manifests are applied by hand with the digest from the Release
+# (README.md), because the cluster's deploy runners cannot apply CronJobs.
+#
+# Images: quay.io/tvattima/withings-garmin-sync, linux/arm64 only (the cluster is arm64), built
+# on GitHub's arm64 runner. The image has RUN steps, so unlike the LCMS Java images it cannot be
+# built for arm64 on an amd64 runner without emulation. Pushed with the LegoHunter organization's
+# QUAY_USERNAME variable and QUAY_TOKEN secret.
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+# One run at a time per branch; a newer push waits for the one before it.
+concurrency:
+  group: build-test-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_REPOSITORY: tvattima/withings-garmin-sync
+
+jobs:
+  test:
+    name: Lint, type-check and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check
+      - name: Check formatting
+        run: uv run ruff format --check
+      - name: Type-check
+        run: uv run mypy
+      - name: Test
+        run: uv run pytest --cov --cov-report=term-missing
+      - name: Render the Kubernetes manifests
+        # Proves the kustomization builds, with the image pinned the way a deploy pins it.
+        run: |
+          set -euo pipefail
+          bash kubernetes/deploy.sh "sha256:$(printf '0%.0s' {1..64})" --render > rendered.yaml
+          grep -c '^kind:' rendered.yaml
+          ! grep -q 'set-by-deploy' rendered.yaml
+
+  image:
+    name: Build and push the image
+    needs: test
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    # Native arm64, so the RUN steps need no emulation.
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose the tag and read the versions
+        id: meta
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" = refs/heads/develop ]; then
+            # dev- prefix: a feature push of the same commit tags <sha> with an expiring image; it
+            # must never overwrite the image a release will promote.
+            echo "tag=dev-$SHA" >> "$GITHUB_OUTPUT"
+            echo "labels=" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$SHA" >> "$GITHUB_OUTPUT"
+            echo "labels=quay.expires-after=26w" >> "$GITHUB_OUTPUT"
+          fi
+          version=$(sed -nE 's/^version = "([^"]+)"$/\1/p' pyproject.toml | head -1)
+          garminconnect=$(awk '/^name = "garminconnect"$/ {found=1; next} found && /^version = / {gsub(/"/, "", $3); print $3; exit}' uv.lock)
+          [ -n "$version" ] && [ -n "$garminconnect" ] || { echo "::error::Could not read the versions from pyproject.toml and uv.lock"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "garminconnect=$garminconnect" >> "$GITHUB_OUTPUT"
+      - name: Buildah build
+        uses: redhat-actions/buildah-build@v2
+        with:
+          image: quay.io/${{ env.IMAGE_REPOSITORY }}
+          tags: ${{ steps.meta.outputs.tag }}
+          containerfiles: ./kubernetes/Containerfile
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+            GARMINCONNECT_VERSION=${{ steps.meta.outputs.garminconnect }}
+      - name: Smoke-test the image
+        # Before the push: an image that cannot start as the cluster runs it is never published.
+        run: bash kubernetes/smoke-test.sh "quay.io/$IMAGE_REPOSITORY:${{ steps.meta.outputs.tag }}" arm64
+      - name: Push to Quay
+        id: push
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          registry: quay.io
+          image: ${{ env.IMAGE_REPOSITORY }}
+          tags: ${{ steps.meta.outputs.tag }}
+          username: ${{ vars.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_TOKEN }}
+      - name: Summary
+        run: echo "Pushed \`quay.io/$IMAGE_REPOSITORY:${{ steps.meta.outputs.tag }}@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Promote the develop image and release
+    # Build once, promote by digest: main runs byte-for-byte the image built for develop.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The only job that writes to the repository: it tags the release and creates its Release.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      MAIN_SHA: ${{ github.sha }}
+    steps:
+      - name: Find the develop commit being released
+        # A release is the merge of develop into main, so main's new commit must be a merge commit
+        # whose second parent is on develop. Anything else has no image and is refused.
+        run: |
+          set -euo pipefail
+          parents=$(gh api "repos/$REPO/commits/$MAIN_SHA" --jq '[.parents[].sha] | join(" ")')
+          read -r -a parent <<<"$parents"
+          if [ "${#parent[@]}" -ne 2 ]; then
+            echo "::error title=Release refused::main $MAIN_SHA has ${#parent[@]} parent(s), so it is not the merge of develop into main. Release only by merging a develop -> main pull request with a merge commit (not squash or rebase)."
+            exit 1
+          fi
+          develop_sha=${parent[1]}
+          status=$(gh api "repos/$REPO/compare/$develop_sha...develop" --jq .status)
+          if [ "$status" != identical ] && [ "$status" != ahead ]; then
+            echo "::error title=Release refused::The merged commit $develop_sha is not on develop (compare status '$status')."
+            exit 1
+          fi
+          main_tree=$(gh api "repos/$REPO/git/commits/$MAIN_SHA" --jq .tree.sha)
+          develop_tree=$(gh api "repos/$REPO/git/commits/$develop_sha" --jq .tree.sha)
+          if [ "$main_tree" != "$develop_tree" ]; then
+            echo "::error title=Release refused::main ($MAIN_SHA) does not have the same code as the develop commit $develop_sha, so no tested image matches it. Bring main's changes into develop, then merge develop into main again."
+            exit 1
+          fi
+          echo "DEVELOP_SHA=$develop_sha" >> "$GITHUB_ENV"
+          echo "Releasing develop $develop_sha as main $MAIN_SHA."
+      - name: Choose the release tag
+        # vYYYY.MM.DD in America/New_York, then .2, .3 for more releases that day. A re-run of a
+        # commit that already has its tag reuses it.
+        run: |
+          set -euo pipefail
+          refs=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/v" --jq '.[] | "\(.object.sha) \(.ref)"')
+          tag=$(awk -v sha="$MAIN_SHA" '$1 == sha {sub("refs/tags/", "", $2); print $2; exit}' <<<"$refs")
+          if [ -z "$tag" ]; then
+            base="v$(TZ=America/New_York date +%Y.%m.%d)"
+            tag=$base; n=1
+            while grep -q " refs/tags/$tag\$" <<<"$refs"; do n=$((n + 1)); tag="$base.$n"; done
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Release tag: $tag"
+      - name: Promote the image
+        id: promote
+        env:
+          QUAY_USERNAME: ${{ vars.QUAY_USERNAME }}
+          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="quay.io/$IMAGE_REPOSITORY"
+          printf '%s' "$QUAY_TOKEN" | skopeo login quay.io --username "$QUAY_USERNAME" --password-stdin
+          if ! skopeo inspect --raw "docker://$repo:dev-$DEVELOP_SHA" > manifest.json; then
+            echo "::error title=No image to promote::$repo:dev-$DEVELOP_SHA does not exist. A release only promotes the image built for the develop commit being released; check that commit's run on develop."
+            exit 1
+          fi
+          digest="sha256:$(sha256sum manifest.json | cut -d' ' -f1)"
+          # Same registry and repository: these only add tags to the existing digest.
+          for tag in "prod-$MAIN_SHA" "$RELEASE_TAG"; do
+            skopeo copy --all --preserve-digests "docker://$repo@$digest" "docker://$repo:$tag"
+          done
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Promoted \`$repo:dev-$DEVELOP_SHA\` as \`$repo:$RELEASE_TAG\` (\`$digest\`)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Create the GitHub Release
+        env:
+          DIGEST: ${{ steps.promote.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; nothing to do."
+            exit 0
+          fi
+          {
+            echo "## Image"
+            echo
+            echo "Deploy this digest (the image is linux/arm64):"
+            echo
+            echo '```'
+            echo "quay.io/$IMAGE_REPOSITORY@$DIGEST"
+            echo '```'
+            echo
+            echo "Tags: \`$RELEASE_TAG\`, \`prod-$MAIN_SHA\`. Built from develop commit $DEVELOP_SHA."
+          } > notes.md
+          gh release create "$RELEASE_TAG" --repo "$REPO" --target "$MAIN_SHA" \
+            --title "withings-scale-sync $RELEASE_TAG" --notes-file notes.md --generate-notes

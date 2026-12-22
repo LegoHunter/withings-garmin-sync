@@ -13,9 +13,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
-from scale_sync.logging_setup import fingerprint
-from scale_sync.tokens import WithingsTokens, WithingsTokenStore
-from scale_sync.withings.errors import (
+from withings_scale_sync.logging_setup import fingerprint
+from withings_scale_sync.tokens import WithingsTokens, WithingsTokenStore
+from withings_scale_sync.withings.errors import (
     TokenPersistError,
     WithingsApiError,
     WithingsAuthError,
@@ -28,7 +28,7 @@ TOKEN_URL = "https://wbsapi.withings.net/v2/oauth2"  # noqa: S105
 SCOPE = "user.metrics"
 REFRESH_MARGIN = timedelta(minutes=5)
 
-REAUTH_HINT = "Run `scale-sync auth withings`."
+REAUTH_HINT = "Run `withings-scale-sync auth withings`."
 CODE_EXPIRY_HINT = (
     "Authorization codes are valid for only 30 seconds. Run the command again and paste the "
     "redirect URL as soon as the browser shows it."

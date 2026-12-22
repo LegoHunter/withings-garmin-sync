@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scale_sync.logging_setup import (
+from withings_scale_sync.logging_setup import (
     REDACTED,
     add_secret_values,
     configure_logging,
@@ -19,7 +19,7 @@ ACCESS_TOKEN = "at-9f8e7d6c5b4a"
 REFRESH_TOKEN = "rt-1a2b3c4d5e6f"
 CLIENT_SECRET = "cs-0123456789abcdef"
 
-log = logging.getLogger("scale_sync.test")
+log = logging.getLogger("withings_scale_sync.test")
 
 
 def capture(log_format: str = "json", **kwargs: Any) -> io.StringIO:
